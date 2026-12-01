@@ -14,6 +14,8 @@ Record completed changes here, with verification when it helps a future handoff.
 
 - Aligned the High Voltage Laboratory, Male Washroom, and Law Building with the east perimeter wall and set their entrances to face campus. Verified the map footprints and ran the campus layout tests.
 
+- Removed the sign from the café vestibule back wall and stopped the stall masonry at the concrete lintel to eliminate overlapping side-wall faces. Verified with `node --check` and the canteen unit tests.
+
 ### Added
 
 - Added the Civil Building courtyard curved seating wall (`src/civilSeatingWall.js`, wired into `civil` in `src/zoneC_GroundPool.js`) and the CSE Building 2nd-floor terrace entrance door (`src/cseExterior.js`):

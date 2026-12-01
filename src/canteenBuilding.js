@@ -112,20 +112,6 @@ function createInteriorBackMaterial() {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle interior glowing menu board & serving counter in the background
-    ctx.fillStyle = '#5c2824';
-    ctx.fillRect(w * 0.14, h * 0.18, w * 0.72, h * 0.24);
-    ctx.strokeStyle = '#c8b498';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(w * 0.14, h * 0.18, w * 0.72, h * 0.24);
-    ctx.fillStyle = '#f2e4c9';
-    ctx.font = 'bold 26px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('THE STAMFORD CAFE', w * 0.5, h * 0.28);
-    ctx.fillStyle = '#d4aa72';
-    ctx.font = '600 16px Arial';
-    ctx.fillText('SNACKS  •  MEALS  •  COLD DRINKS  •  COFFEE', w * 0.5, h * 0.36);
-
     // Interior counter bar & glass snack showcase
     ctx.fillStyle = '#382a26';
     ctx.fillRect(w * 0.08, h * 0.62, w * 0.84, h * 0.38);
@@ -494,8 +480,8 @@ export function canteenBuildingOptions(kit) {
       box(root, assets.darkPlinth, [mainW + 0.04, 0.15, rearCoreD + 0.04], [mainCenterX, 0.075, -depth / 2 + rearCoreD / 2]);
 
       // 2b. Left entrance jamb masonry pier (wrapped in Mojo red pillar vinyl on front)
-      box(root, assets.redStucco, [entrancePillarW, doorH + 0.06, cavityD],
-        [splitX + entrancePillarW / 2, (doorH + 0.06) / 2, facade - cavityD / 2]);
+      box(root, assets.redStucco, [entrancePillarW, doorH, cavityD],
+        [splitX + entrancePillarW / 2, doorH / 2, facade - cavityD / 2]);
       const pillarFace = part(root, unitPlane, assets.pillar,
         [splitX + entrancePillarW / 2, 0.04 + (doorH - 0.04) / 2, facade + 0.012],
         [entrancePillarW - 0.02, doorH - 0.04, 1]);
@@ -503,10 +489,11 @@ export function canteenBuildingOptions(kit) {
       pillarFace.castShadow = false;
 
       // 2c. Right serving stall solid masonry block (flush to facade)
-      box(root, assets.redStucco, [stallW, story, cavityD], [stallCenterX, story / 2, facade - cavityD / 2]);
+      box(root, assets.redStucco, [stallW, doorH, cavityD], [stallCenterX, doorH / 2, facade - cavityD / 2]);
       box(root, assets.concreteBench, [stallW + 0.06, 0.10, 0.20], [stallCenterX, 0.05, facade + 0.04]);
 
       // 2d. Main wing concrete lintel & upper header beam across doorway + stall (y = doorH .. story)
+      // The stall and entrance pier end at the underside of this beam to avoid coplanar exterior faces.
       const lintelH = story - doorH;
       box(root, assets.weatheredConcrete, [mainW, lintelH, cavityD],
         [mainCenterX, doorH + lintelH / 2, facade - cavityD / 2]);
@@ -532,7 +519,7 @@ export function canteenBuildingOptions(kit) {
       const rightWallFace = part(vestibule, unitPlane, assets.deepRedInterior, [doorW / 2 - 0.008, doorH / 2, 0], [cavityD, doorH, 1]);
       rightWallFace.rotation.y = -Math.PI / 2;
       rightWallFace.castShadow = false;
-      // Interior cafe back wall (counter + glowing menu board silhouette visible from courtyard)
+      // Interior cafe back wall with counter visible from the courtyard
       const backFace = part(vestibule, unitPlane, assets.interiorBack, [0, doorH / 2, -cavityD / 2 + 0.015], [doorW, doorH, 1]);
       backFace.castShadow = false;
       // Subtle teal doorway curtain tucked along right rear interior
