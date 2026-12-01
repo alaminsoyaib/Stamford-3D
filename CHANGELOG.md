@@ -4,6 +4,16 @@ Record completed changes here, with verification when it helps a future handoff.
 
 ## Unreleased
 
+### Fixed
+
+- Made the current campus layout the repository default by committing its boundary, building placements, and editor deck in `CAMPUS_MAP.json`.
+
+- Aligned the laboratory, its two copies, and the five-storey Law Building in the current campus map. Verified that all four footprints sit inside and parallel to their respective wall segments, and that matching browser saves inherit the updated poses.
+
+- Applied corridor wall alignment to existing custom saves on load, retaining building dimensions and preserving later editor moves. Verified with the saved-layout regression test.
+
+- Aligned the High Voltage Laboratory, Male Washroom, and Law Building with the east perimeter wall and set their entrances to face campus. Verified the map footprints and ran the campus layout tests.
+
 ### Added
 
 - Added the Civil Building courtyard curved seating wall (`src/civilSeatingWall.js`, wired into `civil` in `src/zoneC_GroundPool.js`) and the CSE Building 2nd-floor terrace entrance door (`src/cseExterior.js`):

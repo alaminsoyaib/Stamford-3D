@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { closestOnEdge, insideLand, perimeterWalls, validLandOutline } from '../src/campusBoundary.js';
+import { buildingOutline, worldOutline } from '../src/campusFootprints.js';
 import { stamfordLandOutline } from '../src/campusLandPresets.js';
 import { validateCampusLayout, layoutKey, readCampusLayout } from '../src/campusLayout.js';
 
@@ -44,6 +45,42 @@ test('layoutKey generates consistent hash key', () => {
   const key2 = layoutKey('test-source');
   assert.equal(key1, key2);
   assert.match(key1, /^stamford-layout-v1-\d+$/);
+});
+
+test('the four street buildings face campus and matching browser saves inherit their poses', () => {
+  const source = readFileSync(new URL('../CAMPUS_MAP.json', import.meta.url), 'utf8');
+  const saved = JSON.parse(source);
+  const previous = {
+    lab: [19.7424, 56.8529, -13.5831],
+    'added-building-9': [9, 59, -13.9389],
+    'added-building-10': [-2, 62, -16.0115],
+    law: [44.8285, 50, -2.2026]
+  };
+  for (const [id, [x, z, yaw]] of Object.entries(previous)) {
+    Object.assign(saved.buildings[id], { x, z, yaw });
+  }
+  saved.buildings.law.floors = 6;
+  const storage = {
+    getItem: (key) => key === 'stamford-layout-v1-3871421645' ? JSON.stringify(saved) : null
+  };
+  globalThis.window = { sessionStorage: storage, localStorage: storage };
+  try {
+    const { map } = readCampusLayout(source);
+    assert.equal(map.buildings.law.floors, 6);
+    for (const id of Object.keys(previous)) {
+      const building = map.buildings[id];
+      const { a, b } = map.boundary.walls.find((wall) => wall.id === (id === 'law' ? 'wall-5' : 'wall-street-a'));
+      const corners = worldOutline(buildingOutline(building), building);
+      const wallDistance = ([x, z]) => Math.hypot(
+        ...closestOnEdge(x, z, a, b).map((value, index) => value - [x, z][index])
+      );
+      assert.ok(corners.every(([x, z]) => insideLand(map.boundary, x, z)));
+      assert.ok(corners.slice(0, 2).every((point) => Math.abs(wallDistance(point) - 0.32) < 0.001));
+      assert.ok(corners.slice(2).every((point) => wallDistance(point) > building.depth));
+    }
+  } finally {
+    delete globalThis.window;
+  }
 });
 
 test('the room and bus update carries forward old saves and moves only stock poses', () => {

@@ -198,15 +198,35 @@ function mergeAcademicWing(saved, stock) {
   delete saved.buildings.academic;
 }
 
+function updateCorridorPoses(saved, stock, previous) {
+  if (JSON.stringify(saved.boundary?.points) !== JSON.stringify(stock.boundary.points)) return;
+  for (const [id, [x, z, yaw]] of Object.entries(previous)) {
+    const building = saved.buildings?.[id];
+    const next = stock.buildings[id];
+    if (building?.x === x && building.z === z && building.yaw === yaw && building.depth === next.depth) {
+      Object.assign(building, { x: next.x, z: next.z, yaw: next.yaw });
+    }
+  }
+}
+
 export function readCampusLayout(source) {
   const key = layoutKey(source);
   const stock = JSON.parse(source);
   let map = stock;
   if (typeof window !== 'undefined') {
     const keys = [key];
-    const version = stockLayoutKeys.findIndex((pair) => pair.includes(key));
+    const currentSiteKeys = ['stamford-layout-v1-876984482', 'stamford-layout-v1-1452254915'];
+    if (currentSiteKeys.includes(key)) {
+      const previousSiteKeys = ['stamford-layout-v1-3871421645', 'stamford-layout-v1-1661942356'];
+      if (key === currentSiteKeys[1]) previousSiteKeys.reverse();
+      keys.push(...previousSiteKeys);
+    }
+    const corridorLayoutKeys = ['stamford-layout-v1-3836215636', 'stamford-layout-v1-827413492'];
+    const corridorVersion = corridorLayoutKeys.indexOf(key);
+    const version = corridorVersion >= 0 ? 0 : stockLayoutKeys.findIndex((pair) => pair.includes(key));
+    if (corridorVersion >= 0) keys.push(stockLayoutKeys[0][corridorVersion], stockLayoutKeys[0][1 - corridorVersion]);
     if (version >= 0) {
-      const lineEnding = stockLayoutKeys[version].indexOf(key);
+      const lineEnding = corridorVersion >= 0 ? corridorVersion : stockLayoutKeys[version].indexOf(key);
       for (const pair of stockLayoutKeys.slice(version + 1)) keys.push(pair[lineEnding], pair[1 - lineEnding]);
     }
     findSave: for (const candidate of keys) {
@@ -216,10 +236,25 @@ export function readCampusLayout(source) {
           if (!saved) continue;
           const savedMap = JSON.parse(saved);
           if (candidate !== key && stockLayoutKeys.at(-1).includes(candidate)) updateStockRoomAndBusPoses(savedMap, stock);
-          if (candidate !== key && version <= 6) updateStockBoundary(savedMap, stock);
+          if (candidate !== key && version >= 0 && version <= 6) updateStockBoundary(savedMap, stock);
           if (candidate !== key && version === 0) updateStockEntryCompound(savedMap, stock);
-          if (candidate !== key && version <= 5) updateStockSurveyPlan(savedMap, stock);
+          if (candidate !== key && version >= 0 && version <= 5) updateStockSurveyPlan(savedMap, stock);
           if (version >= 0 && version <= 4) updateSurveyFootprints(savedMap, stock);
+          if (currentSiteKeys.includes(key) && candidate !== key) {
+            updateCorridorPoses(savedMap, stock, {
+              lab: [19.7424, 56.8529, -13.5831],
+              'added-building-9': [9, 59, -13.9389],
+              'added-building-10': [-2, 62, -16.0115],
+              law: [44.8285, 50, -2.2026]
+            });
+          }
+          if (corridorVersion >= 0 && savedMap.corridorWallAlignment !== 1) {
+            updateCorridorPoses(savedMap, stock, {
+              lab: [44, 12.4, -90],
+              washroom: [44, 6.2, -90],
+              law: [43.3801, -16.2014, -102.9308]
+            });
+          }
           mergeAcademicWing(savedMap, stock);
           map = savedMap;
           break findSave;
