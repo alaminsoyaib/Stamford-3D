@@ -63,15 +63,29 @@ test('guard and guardian rooms plus open guard shelter seal flush against their 
         `${label} wall cap top (${capBox.max.y.toFixed(3)}) must seat into corrugated roof underside without poking through`);
     }
 
-    // Open guard shelter backing wall must reach up to its sloped roof underside (~2.94 m, above flat 2.875 m crest)
+    // Open guard shelter backing wall must reach up to its sloped roof underside (~2.93 m, above flat 2.86 m crest)
     const shelter = guardRoot.getObjectByName('Open guard shelter');
     assert.ok(shelter, 'guard room must include Open guard shelter');
+    assert.ok(shelter.getObjectByName('Guard shelter ceiling fan'), 'open guard shelter must include hanging ceiling fan');
+    assert.ok(guardRoot.getObjectByName('Guard suggestion box stand'), 'guard room frontage must include suggestion box stand');
     const backingMesh = shelter.children.find((child) => {
       if (!child.isMesh) return false;
       const box = new THREE.Box3().setFromObject(child);
       return box.min.y <= 0.01 && box.max.y > 2.90 && box.max.y < 2.98;
     });
     assert.ok(backingMesh, 'open guard shelter rear backing wall must extend flush up to the sloped corrugated roof underside');
+
+    // L-corner alignment: Guard & Guardian back walls seal flush to west entry boundary (-8.25 m) and nook bridges flush to Main Gate back face (31.31 m)
+    const guardBox = new THREE.Box3().setFromObject(guardRoot);
+    const guardianBox = new THREE.Box3().setFromObject(guardianRoot);
+    const shelterBox = new THREE.Box3().setFromObject(shelter);
+    assert.ok(Math.abs(map.buildings.guard.x - map.buildings.guard.depth / 2 - (-8.25)) < 0.02,
+      'guard room back wall must sit flush against the compact west entry perimeter wall');
+    assert.ok(Math.abs(map.buildings.guardian.x - map.buildings.guardian.depth / 2 - (-8.25)) < 0.02,
+      'guardian room back wall must sit flush against the compact west entry perimeter wall');
+    assert.ok(shelterBox.max.z >= 31.25 && shelterBox.max.z <= 31.55,
+      `open guard shelter must bridge wall-to-wall to the inside back face of the main gate (got max.z=${shelterBox.max.z.toFixed(3)})`);
+    assert.ok(guardBox.min.z <= guardianBox.max.z + 0.05, 'guard and guardian rooms must remain flush end-to-end');
   });
 });
 
@@ -119,7 +133,7 @@ test('main campus entry gate matches photo architecture and keeps driveway open 
     assert.equal(blockedAt(map.gate.x, map.gate.z, 4.2, kit.colliders, runtimeBoundary, getRawTop), true,
       'overhead blue signboard header must block collision at y = 4.2 m');
     // Closed right half sliding blue vehicle gate leaf must block at y = 1.7 m
-    assert.equal(blockedAt(map.gate.x + 3.6, map.gate.z, 1.7, kit.colliders, runtimeBoundary, getRawTop), true,
+    assert.equal(blockedAt(map.gate.x + 3.0, map.gate.z, 1.7, kit.colliders, runtimeBoundary, getRawTop), true,
       'sliding blue steel vehicle gate panel must block horizontal clipping');
     // Checkpoint 1 (Gate & garden) must stay unblocked
     const stop1 = map.stops.find((s) => s.key === '1');
@@ -131,7 +145,7 @@ test('main campus entry gate matches photo architecture and keeps driveway open 
 test('gate platform and planting bed snap flush and parallel to straight and angled perimeter walls', () => {
   const map = JSON.parse(readFileSync(new URL('../CAMPUS_MAP.json', import.meta.url), 'utf8'));
 
-  // 1. Angled diagonal wall snap check (east wall of surveyed polygon from [55.2345, -82.3091] to [65.0466, 40.5701])
+  // 1. Angled diagonal wall snap check (east wall of surveyed polygon from [55.2345, -82.3091] to [63, 20.5])
   const diagBackOffset = 1.12;
   const diagSnap = snapPoseToPerimeterWall(map, 59.5, -10.0, diagBackOffset);
   assert.equal(diagSnap.snapped, true, 'must snap to nearby diagonal perimeter wall');
@@ -139,7 +153,7 @@ test('gate platform and planting bed snap flush and parallel to straight and ang
   const backX = diagSnap.x + Math.sin(diagSnap.yaw) * diagBackOffset;
   const backZ = diagSnap.z + Math.cos(diagSnap.yaw) * diagBackOffset;
   const [ax, az] = [55.2345, -82.3091];
-  const [bx, bz] = [65.0466, 40.5701];
+  const [bx, bz] = [63, 20.5];
   const len = Math.hypot(bx - ax, bz - az);
   const perpToWall = Math.abs((backX - ax) * (bz - az) - (backZ - az) * (bx - ax)) / len;
   assert.ok(Math.abs(perpToWall - 0.195) < 0.005,

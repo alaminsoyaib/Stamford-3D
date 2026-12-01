@@ -49,7 +49,8 @@ test('layoutKey generates consistent hash key', () => {
 test('the room and bus update carries forward old saves and moves only stock poses', () => {
   const source = readFileSync(new URL('../CAMPUS_MAP.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const saved = JSON.parse(source);
-  Object.assign(saved.buildings.guardian, { x: -29.3, z: 17.25 });
+  Object.assign(saved.buildings.guard, { x: -13.3, z: 27.2, width: 4.6, depth: 4.5, yaw: 90 });
+  Object.assign(saved.buildings.guardian, { x: -29.3, z: 17.25, width: 4.6, depth: 4.5, yaw: 90 });
   Object.assign(saved.buildings.bus, { x: 0, z: 0, yaw: 0 });
   saved.elements = { 'bus-parking': { x: 0, z: 0, yaw: 0 } };
   saved.deck = ['guardian'];
@@ -60,7 +61,9 @@ test('the room and bus update carries forward old saves and moves only stock pos
   try {
     for (const lineEnding of ['\n', '\r\n']) {
       const { map } = readCampusLayout(source.replaceAll('\n', lineEnding));
-      assert.equal(map.buildings.guardian.z, 22.6);
+      assert.equal(map.buildings.guard.x, -6.35);
+      assert.equal(map.buildings.guardian.z, 21.8);
+      assert.equal(map.buildings.guardian.depth, 3.8);
       assert.deepEqual(map.elements['bus-parking'], { x: 24.2, z: 9.3, yaw: 33 });
       assert.deepEqual(map.deck, ['guardian']);
     }
@@ -69,6 +72,33 @@ test('the room and bus update carries forward old saves and moves only stock pos
     const { map } = readCampusLayout(source);
     assert.deepEqual(map.buildings.guardian, saved.buildings.guardian);
     assert.deepEqual(map.buildings.bus, saved.buildings.bus);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test('the compact entry compound update upgrades prior stock boundary and guard poses while keeping edits', () => {
+  const source = readFileSync(new URL('../CAMPUS_MAP.json', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const saved = JSON.parse(source);
+  saved.boundary.points = [
+    [-16.551, -90.0758], [55.2345, -82.3091], [65.0466, 40.5701], [44.8096, 45.7998], [39.7719, 32],
+    [-45.7719, 32], [-46.1257, 33.5409], [-60.2507, 30.2979], [-51.2811, -8.7687], [-65.7838, -12.0984]
+  ];
+  saved.gate = { x: -3, z: 32, opening: 10.6, pillar: 1.2, height: 4.9 };
+  Object.assign(saved.buildings.guard, { x: -13.3, z: 27.2, width: 4.6, depth: 4.5, yaw: 90 });
+  Object.assign(saved.buildings.guardian, { x: -13.3, z: 22.6, width: 4.6, depth: 4.5, yaw: 90 });
+  saved.buildings.cse.x += 2;
+  globalThis.window = {
+    sessionStorage: { getItem: () => null },
+    localStorage: { getItem: (key) => key === 'stamford-layout-v1-2307194014' ? JSON.stringify(saved) : null }
+  };
+  try {
+    const { map } = readCampusLayout(source);
+    assert.deepEqual(map.boundary.points, stamfordLandOutline);
+    assert.equal(map.gate.opening, 8.6);
+    assert.equal(map.buildings.guard.x, -6.35);
+    assert.equal(map.buildings.guardian.z, 21.8);
+    assert.equal(map.buildings.cse.x, saved.buildings.cse.x);
   } finally {
     delete globalThis.window;
   }

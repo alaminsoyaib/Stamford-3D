@@ -61,7 +61,7 @@ export function buildGateGarden(scene, kit) {
   const rooms = createGateRoomModels(kit);
   kit.building(zone, 'guard', 'guard', rooms.guard);
   kit.building(zone, 'guardian', 'guard', rooms.guardian);
-  for (const pz of [19.4, 23.8, 29.8]) kit.planter(zone, -10.28, pz, 0.37, 71 + pz);
+  kit.planter(zone, -4.0, 19.6, 0.37, 91);
 
   const garden = map.garden;
   const lawn = groupAt(zone, 'Front garden lawn and curb', [garden.x, 0, garden.z]);
@@ -112,22 +112,23 @@ export function buildGateGarden(scene, kit) {
   }
   kit.direction(zone, { x: 3.2, z: 25.7, title: 'FRONT GARDEN', subtitle: 'CSE AHEAD  •  ADMISSION ↗', width: 2.9 });
 
-  const barrier = kit.prop(zone, 'barrier', 'Raised driveway barrier', 3, 27.8);
+  const barrier = kit.prop(zone, 'barrier', 'Raised driveway barrier', 1.8, 24.4);
   cylinder(barrier, m.black, 0.13, 0.87, [0, 0.435, 0]);
   addLocalCollider(colliders, barrier, 0, 0, 0.30, 0.30, true, 0.92, 0);
   const beam = groupAt(barrier, 'Striped barrier arm', [0, 0.83, 0]);
-  beam.rotation.z = 1.24;
+  const beamAngle = Math.PI - 1.24;
+  beam.rotation.z = beamAngle;
   for (let index = 0; index < 12; index++) {
     box(beam, index % 2 ? m.white : m.black, [0.36, 0.093, 0.078], [index * 0.36, 0, 0]);
   }
   const beamSpan = 4.14;
-  const beamCos = Math.cos(1.24);
-  const beamSin = Math.sin(1.24);
+  const beamCos = Math.cos(beamAngle);
+  const beamSin = Math.sin(beamAngle);
   for (let seg = 0; seg < 4; seg++) {
     const s0 = seg * (beamSpan / 4);
     const s1 = (seg + 1) * (beamSpan / 4);
     const segCenterX = ((s0 + s1) / 2) * beamCos;
-    const segWidth = Math.max(0.24, (s1 - s0) * beamCos + 0.12);
+    const segWidth = Math.max(0.24, Math.abs(s1 - s0) * Math.abs(beamCos) + 0.12);
     addLocalCollider(colliders, barrier, segCenterX, 0, segWidth, 0.14, true,
       0.83 + s1 * beamSin + 0.06, 0.83 + s0 * beamSin - 0.06);
   }

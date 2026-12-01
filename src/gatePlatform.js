@@ -53,7 +53,7 @@ export function buildGatePlatform(zone, kit, gate) {
   const elements = map.elements ??= {};
   if (!elements[id]) {
     // The reference looks toward the inside of the gate. Its left side is the right side on entry.
-    const offset = new THREE.Vector3(19.5, 0, -(dimensions.depth / 2 + 0.195));
+    const offset = new THREE.Vector3(14.95, 0, -(dimensions.depth / 2 + 0.195));
     const center = gate.localToWorld(offset);
     elements[id] = {
       ...dimensions, x: center.x, z: center.z, yaw: THREE.MathUtils.radToDeg(gate.rotation.y)

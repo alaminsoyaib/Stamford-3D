@@ -7,6 +7,7 @@ const scaleMax = 20;
 const xz = new THREE.Vector3();
 // Stock map hashes for LF and CRLF checkouts, newest first.
 const stockLayoutKeys = [
+  ['stamford-layout-v1-433537267', 'stamford-layout-v1-1883156803'],
   ['stamford-layout-v1-2307194014', 'stamford-layout-v1-3637552331'],
   ['stamford-layout-v1-4170307264', 'stamford-layout-v1-2688460916'],
   ['stamford-layout-v1-2547189645', 'stamford-layout-v1-3022912038'],
@@ -68,6 +69,36 @@ function updateStockBoundary(saved, stock) {
   if (gate.x !== stock.gate.x || gate.z !== stock.gate.z || (gate.yaw ?? 0) !== 0) return;
   if (boundary.walls && JSON.stringify(boundary.walls) !== JSON.stringify(perimeterWalls(saved))) return;
   saved.boundary = structuredClone(stock.boundary);
+}
+
+function updateStockEntryCompound(saved, stock) {
+  const { boundary, gate, buildings, elements } = saved;
+  if (boundary?.points && layoutKey(JSON.stringify(boundary.points)) === 'stamford-layout-v1-1497010141') {
+    const gatePose = campusGatePose(saved);
+    if (gatePose.x === stock.gate.x && gatePose.z === stock.gate.z && (gatePose.yaw ?? 0) === 0
+        && (!boundary.walls || JSON.stringify(boundary.walls) === JSON.stringify(perimeterWalls(saved)))) {
+      saved.boundary = structuredClone(stock.boundary);
+    }
+  }
+  if (gate?.x === -3 && gate.z === 32 && gate.opening === 10.6 && gate.pillar === 1.2 && gate.height === 4.9
+      && !elements?.['entry-gate']) {
+    Object.assign(gate, stock.gate);
+  }
+  const guard = buildings?.guard;
+  const guardian = buildings?.guardian;
+  const stockGuard = stock.buildings?.guard;
+  const stockGuardian = stock.buildings?.guardian;
+  if (guard?.x === -13.3 && guard.z === 27.2 && guard.yaw === 90 && guard.width === 4.6 && guard.depth === 4.5 && stockGuard) {
+    Object.assign(guard, { x: stockGuard.x, z: stockGuard.z, width: stockGuard.width, depth: stockGuard.depth, yaw: stockGuard.yaw });
+    if (guardian && stockGuardian && guardian.yaw === 90 && guardian.width === 4.6 && guardian.depth === 4.5
+        && ((guardian.x === -13.3 && guardian.z === 22.6)
+          || (guardian.x === stockGuardian.x && guardian.z === stockGuardian.z))) {
+      Object.assign(guardian, { x: stockGuardian.x, z: stockGuardian.z, width: stockGuardian.width, depth: stockGuardian.depth, yaw: stockGuardian.yaw });
+    }
+  }
+  if (Array.isArray(saved.surveyTrees) && layoutKey(JSON.stringify(saved.surveyTrees)) === 'stamford-layout-v1-2723056016') {
+    saved.surveyTrees = structuredClone(stock.surveyTrees);
+  }
 }
 
 function updateStockSurveyPlan(saved, stock) {
@@ -185,9 +216,10 @@ export function readCampusLayout(source) {
           if (!saved) continue;
           const savedMap = JSON.parse(saved);
           if (candidate !== key && stockLayoutKeys.at(-1).includes(candidate)) updateStockRoomAndBusPoses(savedMap, stock);
-          if (candidate !== key && version <= 5) updateStockBoundary(savedMap, stock);
-          if (candidate !== key && version <= 4) updateStockSurveyPlan(savedMap, stock);
-          if (version >= 0 && version <= 3) updateSurveyFootprints(savedMap, stock);
+          if (candidate !== key && version <= 6) updateStockBoundary(savedMap, stock);
+          if (candidate !== key && version === 0) updateStockEntryCompound(savedMap, stock);
+          if (candidate !== key && version <= 5) updateStockSurveyPlan(savedMap, stock);
+          if (version >= 0 && version <= 4) updateSurveyFootprints(savedMap, stock);
           mergeAcademicWing(savedMap, stock);
           map = savedMap;
           break findSave;

@@ -104,7 +104,25 @@ export function createGateRoomModels({ materials, colliders }) {
   const aluminum = standard('#b9b9ab', { metalness: 0.29, roughness: 0.49 });
   const glazing = standard('#a1b6b6', { transparent: true, opacity: 0.28, depthWrite: false, roughness: 0.26 });
   const transom = standard('#7f908d', { roughness: 0.67 });
-  const backing = standard('#a59d83');
+  const backing = standard('#8ea6b0', { roughness: 0.88 });
+  const galvPipe = standard('#b8bdbb', { metalness: 0.52, roughness: 0.42 });
+  const fanGreen = standard('#4b665c', { metalness: 0.35, roughness: 0.52 });
+  const deskWood = standard('#7b4c30', { roughness: 0.62 });
+  const lockerWood = standard('#a47a52', { roughness: 0.72 });
+  const noSmoking = standard('#ffffff', {
+    map: canvasTexture(256, 84, (ctx, w, h) => {
+      ctx.fillStyle = '#c84b3e';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#f5ebe4';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 26px "Nirmala UI", Arial, sans-serif';
+      ctx.fillText('ধূমপান মুক্ত এলাকা', w / 2, h / 2, w - 20);
+    })
+  });
   const interiorWall = standard('#ffffff', {
     map: canvasTexture(64, 64, (ctx, w, h) => {
       const shade = ctx.createLinearGradient(0, 0, w * 0.4, h);
@@ -159,36 +177,68 @@ export function createGateRoomModels({ materials, colliders }) {
     box(wall, shadow, [width - 0.04, 0.09, 0.23], [x, bottom + 0.065, -0.17]);
   }
 
-  function guardNook(root, width, story, facade) {
-    const nookWidth = 2.12;
+  function guardNook(root, width, depth, story, facade) {
+    // Wall-to-wall open guard shelter bridging directly from the Guard Room south wall to the red brick Main Gate
+    const nookWidth = 2.62;
     const x = -width / 2 - nookWidth / 2;
-    const rear = facade - 2.14;
-    const edge = facade + 0.14;
-    const crest = story + 0.075;
+    const rear = -depth / 2;
+    const edge = facade + 0.16;
+    const crest = story + 0.06;
     const nookRise = 0.12;
-    const nookSheetDepth = edge - rear + 0.1;
+    const nookSheetDepth = edge - rear + 0.08;
     const rearTop = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, rear) + 0.006;
-    const frontPurlinY = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, facade + 0.02) - 0.025;
-    const rearPurlinY = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, rear + 0.09) - 0.025;
+    const frontPurlinY = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, facade + 0.04) - 0.028;
+    const rearPurlinY = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, rear + 0.10) - 0.028;
     const group = groupAt(root, 'Open guard shelter', [x, 0, 0]);
-    corrugatedSheet(group, graySheet, nookWidth + 0.04, nookSheetDepth, 0, edge, crest, nookRise);
-    box(group, materials.concrete, [nookWidth, 0.04, edge - rear], [0, 0.02, (edge + rear) / 2]);
-    box(group, backing, [nookWidth, rearTop, 0.11], [0, rearTop / 2, rear]);
-    addLocalCollider(colliders, root, x, rear, nookWidth, 0.16, true, rearTop, 0);
-    for (const z of [rear + 0.09, facade - 0.92, facade + 0.02]) {
+    corrugatedSheet(group, graySheet, nookWidth + 0.08, nookSheetDepth, 0, edge, crest, nookRise);
+    box(group, materials.concrete, [nookWidth, 0.036, edge - rear], [0, 0.018, (edge + rear) / 2]);
+    // Weathered pale blue-grey plastered back wall flush with the Guard Room rear & west entry boundary
+    box(group, backing, [nookWidth + 0.04, rearTop, 0.14], [0, rearTop / 2, rear + 0.07]);
+    addLocalCollider(colliders, root, x, rear + 0.07, nookWidth + 0.04, 0.18, true, rearTop, 0);
+
+    // 3 prominent horizontal galvanized steel pipe purlins along the open front edge (matching 2-Gurad Room.jpg)
+    for (const [pz, pyOff] of [[facade + 0.06, 0], [facade + 0.06, -0.14], [facade + 0.06, -0.28]]) {
+      const py = frontPurlinY + pyOff;
+      rod(group, galvPipe, [-nookWidth / 2 - 0.04, py, pz], [nookWidth / 2 + 0.16, py, pz], 0.024);
+    }
+    for (const z of [rear + 0.12, (rear + facade) / 2]) {
       const py = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, z) - 0.025;
-      rod(group, steel, [-nookWidth / 2, py, z], [nookWidth / 2, py, z], 0.025);
+      rod(group, steel, [-nookWidth / 2, py, z], [nookWidth / 2, py, z], 0.024);
     }
-    const postX = -nookWidth / 2 + 0.05;
-    for (const sideX of [postX, nookWidth / 2 - 0.05]) {
-      rod(group, steel, [sideX, rearPurlinY, rear + 0.09], [sideX, frontPurlinY, facade + 0.02], 0.024);
+    for (const sideX of [-nookWidth / 2 + 0.06, nookWidth / 2 - 0.06]) {
+      rod(group, steel, [sideX, rearPurlinY, rear + 0.10], [sideX, frontPurlinY, facade + 0.04], 0.024);
     }
-    rod(group, steel, [postX, 0, facade + 0.02], [postX, frontPurlinY, facade + 0.02], 0.031);
-    addLocalCollider(colliders, root, x + postX, facade + 0.02, 0.12, 0.12, true, frontPurlinY, 0);
-    box(group, materials.wood, [0.94, 0.05, 0.62], [0.52, 0.78, facade - 0.31]);
-    box(group, materials.wood, [0.86, 0.67, 0.49], [0.52, 0.39, facade - 0.31]);
-    addLocalCollider(colliders, root, x + 0.52, facade - 0.31, 0.94, 0.62, true, 0.82, 0);
-    addLocalCollider(colliders, root, x, (edge + rear) / 2, nookWidth + 0.04, nookSheetDepth, true, crest + nookRise + 0.02, crest - 0.12);
+
+    // Hanging ceiling fan centered beneath the corrugated roof
+    const fanZ = (rear + facade) / 2 + 0.15;
+    const fanTopY = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, fanZ) - 0.02;
+    const fan = groupAt(group, 'Guard shelter ceiling fan', [0.05, fanTopY - 0.42, fanZ]);
+    rod(fan, fanGreen, [0, 0.42, 0], [0, 0.02, 0], 0.014);
+    box(fan, fanGreen, [0.18, 0.07, 0.18], [0, 0, 0]);
+    for (let b = 0; b < 3; b++) {
+      const angle = (b * Math.PI * 2) / 3 + 0.4;
+      const blade = box(fan, fanGreen, [0.46, 0.014, 0.10], [Math.cos(angle) * 0.28, -0.01, Math.sin(angle) * 0.28]);
+      blade.rotation.y = -angle;
+    }
+
+    // Polished wooden guard desk tucked flush against the Guard Room side window + 2 guard chairs + back-left locker
+    const deskX = nookWidth / 2 - 0.62;
+    const deskZ = facade - 0.42;
+    box(group, deskWood, [1.18, 0.055, 0.68], [deskX, 0.76, deskZ]);
+    box(group, deskWood, [1.10, 0.68, 0.56], [deskX, 0.37, deskZ]);
+    addLocalCollider(colliders, root, x + deskX, deskZ, 1.18, 0.68, true, 0.80, 0);
+
+    for (const [cx, cz] of [[0.18, rear + 1.05], [-0.48, rear + 1.05]]) {
+      box(group, steel, [0.44, 0.045, 0.44], [cx, 0.46, cz]);
+      box(group, steel, [0.44, 0.42, 0.045], [cx, 0.68, cz - 0.20]);
+      for (const lx of [-0.19, 0.19]) {
+        for (const lz of [-0.19, 0.19]) {
+          box(group, steel, [0.03, 0.46, 0.03], [cx + lx, 0.23, cz + lz]);
+        }
+      }
+    }
+    box(group, lockerWood, [0.46, 0.76, 0.58], [-nookWidth / 2 + 0.30, 0.38, rear + 0.44]);
+    addLocalCollider(colliders, root, x, (edge + rear) / 2, nookWidth + 0.08, nookSheetDepth, true, crest + nookRise + 0.02, crest - 0.14);
   }
 
   function meterCage(front, x) {
@@ -241,12 +291,20 @@ export function createGateRoomModels({ materials, colliders }) {
         box(front, shadow, [0.33, 0.34, 0.11], [first.x - 0.38, first.bottom + 0.18, -0.18]).rotation.z = -0.08;
         meterCage(front, second.x - 0.27);
         box(front, base, [width + 0.039, skirting, 0.039], [0, skirting / 2, 0.004]);
-        part(front, unitPlane, notice, [-width / 2 + 0.23, 1.62, 0.009], [0.43, 0.15, 1]).castShadow = false;
+        part(front, unitPlane, notice, [-width / 2 + 0.28, 1.62, 0.009], [0.46, 0.16, 1]).castShadow = false;
+        // Small red "No Smoking" sign & wooden suggestion-box stand between the two guard windows (4- Guard room.jpg)
+        part(front, unitPlane, noSmoking, [0, 1.54, 0.009], [0.34, 0.11, 1]).castShadow = false;
+        const stand = groupAt(front, 'Guard suggestion box stand', [0, 0, 0.24]);
+        box(stand, deskWood, [0.46, 0.035, 0.36], [0, 0.72, 0]);
+        for (const sx of [-0.19, 0.19]) {
+          for (const sz of [-0.14, 0.14]) box(stand, steel, [0.024, 0.72, 0.024], [sx, 0.36, sz]);
+        }
+        box(stand, enamel, [0.38, 0.34, 0.28], [0, 0.91, 0]);
         const side = groupAt(root, 'Shelter-facing guard window', [-width / 2, 0, -wallThickness / 2], -Math.PI / 2);
         const sideWindow = { x: (depth - wallThickness) * 0.22, width: 1.25, bottom: 1.12, top: 2.31 };
         facadeWall(side, plaster, depth - wallThickness, story, [sideWindow]);
         slidingWindow(side, sideWindow, { open: true });
-        guardNook(root, width, story, facade);
+        guardNook(root, width, depth, story, facade);
       }
       box(root, base, [0.035, skirting, depth], [width / 2, skirting / 2, 0]);
       box(root, base, [0.035, skirting, depth], [-width / 2, skirting / 2, 0]);
@@ -261,15 +319,19 @@ export function createGateRoomModels({ materials, colliders }) {
       const frontTopY = sheetUndersideY(eave, sheetDepth, crest, roofRise, facade) + 0.005;
       const backTopY = sheetUndersideY(eave, sheetDepth, crest, roofRise, -depth / 2) + 0.005;
       slopedWallCap(root, plaster, width, depth, height, frontTopY, backTopY);
-      corrugatedSheet(root, guardian ? graySheet : blueSheet, width + overhang * 2, sheetDepth,
-        0, eave, crest, roofRise);
-      addLocalCollider(colliders, root, 0, eave - sheetDepth / 2, width + overhang * 2, sheetDepth, true, crest + roofRise + 0.02, crest - 0.14);
+      // Guard room bright blue corrugated sheet overlaps +0.62 m over the open guard shelter roof (2-Gurad Room.jpg)
+      const nookOverlap = guardian ? 0 : 0.62;
+      const sheetW = width + overhang * 2 + nookOverlap;
+      const sheetX = -nookOverlap / 2;
+      corrugatedSheet(root, guardian ? graySheet : blueSheet, sheetW, sheetDepth,
+        sheetX, eave, crest, roofRise);
+      addLocalCollider(colliders, root, sheetX, eave - sheetDepth / 2, sheetW, sheetDepth, true, crest + roofRise + 0.02, crest - 0.14);
       const fasciaBottom = height;
       const fasciaTop = frontTopY + 0.004;
       box(root, guardian ? steel : fascia, [width + 0.035, fasciaTop - fasciaBottom, 0.16],
         [0, (fasciaBottom + fasciaTop) / 2, facade + 0.012]);
       const frontRailY = crest - ribHeight * 2 - 0.026;
-      box(root, steel, [width + overhang * 2, 0.05, 0.048], [0, frontRailY, eave - 0.09]);
+      box(root, steel, [sheetW, 0.05, 0.048], [sheetX, frontRailY, eave - 0.09]);
       for (const fraction of [-0.43, 0.02, 0.43]) {
         const x = width * fraction;
         rod(root, steel, [x, height - 0.53, facade + 0.027], [x, frontRailY, eave - 0.09], 0.025);
@@ -277,7 +339,7 @@ export function createGateRoomModels({ materials, colliders }) {
       // Rear overhang purlin tucked cleanly beneath the trailing corrugated sheet edge
       const backRailZ = -depth / 2 - 0.06;
       const backRailY = sheetUndersideY(eave, sheetDepth, crest, roofRise, backRailZ) - 0.024;
-      box(root, steel, [width + overhang * 2, 0.045, 0.045], [0, backRailY, backRailZ]);
+      box(root, steel, [sheetW, 0.045, 0.045], [sheetX, backRailY, backRailZ]);
     }
   });
   return { guard: room(false), guardian: room(true) };

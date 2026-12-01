@@ -367,13 +367,13 @@ export function buildMainGate(zone, kit) {
   const wallD = 1.38;
   const frontZ = wallD / 2;
 
-  // Asymmetric horizontal layout matching the real Siddeswari Road main entrance photo:
-  const rightPierW = Math.max(1.05, pillar);
+  // Asymmetric compact horizontal layout matching the real Siddeswari Road main entrance photo:
+  const rightPierW = Math.max(0.95, pillar);
   const driveRight = halfSpan - rightPierW;
-  const leftMassW = Math.min(span * 0.44, Math.max(4.6, halfSpan - 0.85));
-  const driveLeft = -halfSpan + leftMassW; // -0.85 m stock -> keeps local x = 0 wide open!
-  const doorW = 1.20;
-  const midPierW = Math.min(1.72, Math.max(1.25, leftMassW * 0.30));
+  const leftMassW = Math.min(span * 0.43, Math.max(4.15, halfSpan - 0.85));
+  const driveLeft = -halfSpan + leftMassW; // Keeps local x = 0 cleanly inside the open driveway!
+  const doorW = 1.15;
+  const midPierW = Math.min(1.52, Math.max(1.22, leftMassW * 0.32));
   const doorRight = driveLeft - midPierW;
   const doorLeft = doorRight - doorW;
   const doorCenterX = (doorLeft + doorRight) / 2;
