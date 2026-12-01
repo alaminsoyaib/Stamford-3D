@@ -1,13 +1,21 @@
 import * as THREE from 'three';
 import { batchStaticMeshes, cameraFrustum, canvasTexture, createPortal, cylinder, glowSprite, groupAt, part, rod, seededRandom } from './sceneKit.js';
 import { createDroneAudio } from './campusDroneAudio.js';
-import { addEllipsoidCollider, resolveOceanMove } from './oceanCollision.js';
+import {
+  addEllipsoidCollider,
+  addOceanObstacle,
+  filterNearbyObstacles,
+  resolveCreatureObstacles,
+  resolveOceanMove,
+  stepCreatureAroundObstacles
+} from './oceanCollision.js';
 import { createRuntime, setLocation, updateCoordinates } from './sceneRuntime.js';
 
 const TAU = Math.PI * 2;
 const limit = 55;
 const maxDepth = 120;
 const seafloorY = -121.55;
+export const ABYSS_JELLYFISH_COUNT = 7;
 const orb = new THREE.SphereGeometry(1, 16, 10);
 const rock = new THREE.DodecahedronGeometry(1, 0);
 const bellGeometry = new THREE.SphereGeometry(1, 24, 13, 0, TAU, 0, Math.PI * 0.64);
@@ -16,15 +24,13 @@ const creatureEye = new THREE.MeshBasicMaterial({ color: '#111b2b' });
 const whiteEye = new THREE.MeshBasicMaterial({ color: '#fff4d6' });
 const layers = ['Sunlit Reef', 'Midwater', 'The Abyss'];
 
-// ---- Fish / rock avoidance -------------------------------------------------------------
-// Every rock is an ellipsoid with semi-axes (sx, sy, sz) turned by `yaw` about Y. For a point p the
-// local offset is l = R(-yaw)(p - c) and the normalised radius is n = |(lx/ax, ly/ay, lz/az)|, where
-// a = s + fishMargin. n < 1 means "inside the (inflated) rock".
-//   Soft push (orbit target): n in (0, INFLUENCE) is remapped to n' = 1 + (INFLUENCE - 1) * n / INFLUENCE,
-//     so the orbit bends smoothly around the rock and never enters it.
-//   Hard projection (final position): n < 1 is scaled back to n = 1 (the rock surface).
+// ---- Marine fauna / rock avoidance -----------------------------------------------------
+// Every rock, coral colony, and abyssal vent is registered as a full-3D-oriented ellipsoid
+// matching T * R(rx, ry, rz) * S(sx, sy, sz). All swimming fauna (fish schools, sea turtles,
+// manta rays, anglerfish) use lookahead tangential steering plus substepped multi-pass hard
+// depenetration via `stepCreatureAroundObstacles` so they curve smoothly around tilted rock
+// columns and never penetrate rocks, corals, vents, the seafloor, or the water surface.
 const rockObstacles = [];
-const ROCK_INFLUENCE = 1.7;
 const FISH_FOLLOW = 6;
 const FISH_TURN = 7;
 const wrapAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -33,47 +39,7 @@ const wrapAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const FLEE_RADIUS = 5;
 const FLEE_PUSH = 4.5;
 const diver = new THREE.Vector3(0, 1e4, 0); // camera position, updated every frame in the main loop
-
-function registerRockObstacle([x, y, z], [sx, sy, sz], yaw) {
-  rockObstacles.push({ x, y, z, sx, sy, sz, cos: Math.cos(yaw), sin: Math.sin(yaw) });
-}
-
-function nearbyRockObstacles(center, reach) {
-  const nearby = [];
-  for (const rockBody of rockObstacles) {
-    const extent = Math.max(rockBody.sx, rockBody.sy, rockBody.sz);
-    const distance = Math.hypot(rockBody.x - center[0], rockBody.y - center[1], rockBody.z - center[2]);
-    if (distance < reach + extent) {
-      nearby.push({ ...rockBody, x: rockBody.x - center[0], y: rockBody.y - center[1], z: rockBody.z - center[2] });
-    }
-  }
-  return nearby;
-}
-
-function pushOutOfRocks(p, obstacles, margin, soft) {
-  const limit = soft ? ROCK_INFLUENCE : 1;
-  for (const o of obstacles) {
-    const dx = p.x - o.x;
-    const dz = p.z - o.z;
-    const ax = o.sx + margin;
-    const ay = o.sy + margin;
-    const az = o.sz + margin;
-    let qx = (dx * o.cos - dz * o.sin) / ax;
-    let qy = (p.y - o.y) / ay;
-    let qz = (dx * o.sin + dz * o.cos) / az;
-    let n = Math.hypot(qx, qy, qz);
-    if (n >= limit) continue;
-    if (n < 1e-4) { qx = 0; qy = 1e-4; qz = 0; n = 1e-4; }
-    const target = soft ? 1 + (ROCK_INFLUENCE - 1) * (n / ROCK_INFLUENCE) : 1;
-    const k = target / n;
-    qx *= k * ax;
-    qz *= k * az;
-    p.x = o.x + qx * o.cos + qz * o.sin;
-    p.y = o.y + qy * k * ay;
-    p.z = o.z - qx * o.sin + qz * o.cos;
-  }
-}
-// ---- end fish / rock avoidance ---------------------------------------------------------
+// ---- end marine fauna / rock avoidance -------------------------------------------------
 
 function matte(color, emissive = '#000000', emissiveIntensity = 0) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.79, emissive, emissiveIntensity });
@@ -87,11 +53,12 @@ const reefColors = [
 ];
 const rocks = [matte('#53747b'), matte('#627c7c'), matte('#738788'), matte('#435a69')];
 
-function outcrop(parent, [x, y, z], [sx, sy, sz], variant, random, colliders) {
+function outcrop(parent, [x, y, z], [sx, sy, sz], variant, random, colliders, obstacleOptions = {}) {
   const mesh = part(parent, rock, rocks[variant % rocks.length], [x, y, z], [sx, sy, sz]);
   mesh.rotation.set((random() - 0.5) * 0.47, random() * TAU, (random() - 0.5) * 0.27);
-  registerRockObstacle([x, y, z], [sx, sy, sz], mesh.rotation.y);
-  if (colliders) addEllipsoidCollider(colliders, [x, y, z], [sx, sy, sz], mesh.rotation.y);
+  const rotation = [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z];
+  addOceanObstacle(rockObstacles, [x, y, z], [sx, sy, sz], rotation, obstacleOptions);
+  if (colliders) addEllipsoidCollider(colliders, [x, y, z], [sx, sy, sz], rotation, undefined, obstacleOptions);
 }
 
 function rockColumn(parent, x, topY, z, radius, index, random, colliders) {
@@ -102,13 +69,27 @@ function rockColumn(parent, x, topY, z, radius, index, random, colliders) {
     const spread = radius * (0.59 + depth * 0.23 + random() * 0.16);
     const px = x + Math.sign(x) * depth * 2.5 + (random() - 0.5) * 1.5;
     const pz = z + Math.sin(y * 0.19 + index) * 1.1;
-    outcrop(parent, [px, y, pz], [spread, 6.7 + random() * 1.6, spread * 0.87], index + level, random, colliders);
+    outcrop(
+      parent,
+      [px, y, pz],
+      [spread, 6.7 + random() * 1.6, spread * 0.87],
+      index + level,
+      random,
+      colliders,
+      { preferHorizontal: true, allowTopEscape: level === 0 }
+    );
   }
 }
 
 function coral(parent, position, size, variant, rng, branching) {
   const root = groupAt(parent, 'Coral colony', position, rng() * TAU);
   root.scale.setScalar(size);
+  addOceanObstacle(
+    rockObstacles,
+    [position[0], position[1] + 0.85 * size, position[2]],
+    [0.85 * size, 0.95 * size, 0.85 * size],
+    root.rotation.y
+  );
   const [stem, tip] = reefColors[variant % reefColors.length];
   if (branching) {
     const arms = 4 + Math.floor(rng() * 3);
@@ -252,8 +233,9 @@ function fishSkin() {
 }
 const fishGeometry = fishSkin();
 
-function fishSchool(scene, center, count, radius, palette, medium, random, updates) {
+function fishSchool(scene, center, count, radius, palette, medium, random, updates, registry) {
   const school = groupAt(scene, medium ? 'Midwater school' : 'Tropical school', center);
+  const [cx, cy, cz] = center;
   const materials = palette.map((color) => ({
     body: new THREE.MeshStandardMaterial({ color, vertexColors: true, metalness: 0.18, roughness: 0.47,
       emissive: color, emissiveIntensity: medium ? 0.15 : 0.25 }),
@@ -262,7 +244,8 @@ function fishSchool(scene, center, count, radius, palette, medium, random, updat
   }));
   const phaseBase = random() * TAU;
   const speed = medium ? 0.39 : 0.61;
-  const schoolBounds = new THREE.Sphere(school.position, radius * 1.32 + 8);
+  const baseMaxSpeed = medium ? 8.5 : 7.0;
+  const schoolBounds = new THREE.Sphere(school.position, radius * 1.32 + 12);
   const rig = [];
   let obstacles = null;
   let lastTime = null;
@@ -300,8 +283,34 @@ function fishSchool(scene, center, count, radius, palette, medium, random, updat
     const r = radius + (random() - 0.5) * radius * 0.64;
     const phi = phaseBase + (index / count - 0.5) * 1.07 + (random() - 0.5) * 0.21;
     const offsetY = (random() - 0.5) * (medium ? 3.8 : 2.5);
-    rig.push({ size, r, phi, offsetY, margin: size * 0.7 + 0.1, pos: new THREE.Vector3(), yaw: 0, pitch: 0,
-      body: new THREE.Matrix4(), tail: new THREE.Matrix4() });
+    // Horizontal margin covers full nose (+0.71*size) to swinging tail tip (-1.12*size) plus cushion;
+    // vertical margin covers top fin (+0.57*size) plus cushion.
+    const margin = size * 1.2 + 0.25;
+    const marginY = size * 0.72 + 0.2;
+    rig.push({
+      size,
+      r,
+      phi,
+      offsetY,
+      margin,
+      marginY,
+      pos: new THREE.Vector3(),
+      yaw: 0,
+      pitch: 0,
+      body: new THREE.Matrix4(),
+      tail: new THREE.Matrix4(),
+      stepOpts: {
+        margin,
+        marginY,
+        lookahead: Math.max(2.0, margin * 1.45),
+        followRate: FISH_FOLLOW,
+        maxSpeed: baseMaxSpeed,
+        dt: 1 / 60,
+        reset: false,
+        limit,
+        maxDepth
+      }
+    });
   }
   for (const batch of batches.values()) {
     const { geometry, material, parts } = batch;
@@ -311,29 +320,33 @@ function fishSchool(scene, center, count, radius, palette, medium, random, updat
     batch.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), schoolBounds.radius);
     school.add(batch.mesh);
   }
+  registry?.schools.push({ school, center, radius, medium, rig });
   updates.push((time, frustum) => {
     school.visible = frustum.intersectsSphere(schoolBounds);
     if (!school.visible) return;
-    obstacles ??= nearbyRockObstacles(center, schoolBounds.radius + 1.5);
+    obstacles ??= filterNearbyObstacles(rockObstacles, center, radius * 1.32 + FLEE_PUSH + 18);
     let dt = lastTime === null ? 0 : time - lastTime;
     const reset = dt <= 0 || dt > 0.25; // first frame, paused, or school was offscreen: snap to the orbit
     if (reset) dt = 1 / 60;
     lastTime = time;
-    const follow = 1 - Math.exp(-FISH_FOLLOW * dt);
     const turn = 1 - Math.exp(-FISH_TURN * dt);
     for (let index = 0; index < rig.length; index++) {
       const fish = rig[index];
-      const { size, r, phi, offsetY, body, tail: tailPose } = fish;
+      const { size, r, phi, offsetY, body, tail: tailPose, stepOpts } = fish;
       const angle = speed * time + phi;
       const sin = Math.sin(angle);
       const cos = Math.cos(angle);
       // With the school as (x₀,z₀), x(t)=x₀+R cos(ωt+φ), z(t)=z₀+R sin(ωt+φ).
-      target.set(r * cos, offsetY + Math.sin(angle * 2 + index * 0.47) * 0.45, r * sin);
+      target.set(
+        cx + r * cos,
+        cy + offsetY + Math.sin(angle * 2 + index * 0.47) * 0.45,
+        cz + r * sin
+      );
       let scare = 0;
       if (!reset) {
-        const ex = fish.pos.x - (diver.x - center[0]);
-        const ey = fish.pos.y - (diver.y - center[1]);
-        const ez = fish.pos.z - (diver.z - center[2]);
+        const ex = fish.pos.x - diver.x;
+        const ey = fish.pos.y - diver.y;
+        const ez = fish.pos.z - diver.z;
         const distance = Math.hypot(ex, ey, ez);
         if (distance < FLEE_RADIUS && distance > 1e-3) {
           scare = 1 - distance / FLEE_RADIUS;
@@ -343,25 +356,26 @@ function fishSchool(scene, center, count, radius, palette, medium, random, updat
           target.z += ez * push;
         }
       }
-      pushOutOfRocks(target, obstacles, fish.margin, true); // bend the orbit around nearby rocks
-      previous.copy(fish.pos);
       if (reset) {
-        fish.pos.copy(target);
         fish.yaw = Math.atan2(-cos, -sin);
         fish.pitch = 0;
-      } else {
-        fish.pos.lerp(target, 1 - Math.pow(1 - follow, 1 + 2 * scare));
       }
-      pushOutOfRocks(fish.pos, obstacles, fish.margin, false); // hard guarantee: never inside a rock
-      pushOutOfRocks(fish.pos, obstacles, fish.margin, false);
+      previous.copy(fish.pos);
+      stepOpts.followRate = FISH_FOLLOW * (1 + 2 * scare);
+      stepOpts.maxSpeed = baseMaxSpeed * (1 + 0.9 * scare);
+      stepOpts.dt = dt;
+      stepOpts.reset = reset;
+      stepCreatureAroundObstacles(fish.pos, target, obstacles, fish, stepOpts);
       displacement.subVectors(fish.pos, previous);
       if (!reset && displacement.lengthSq() > 1e-8) {
         // Face the real direction of travel (the orbit tangent when nothing is in the way).
         const planar = Math.hypot(displacement.x, displacement.z);
-        fish.yaw += wrapAngle(Math.atan2(-displacement.z, displacement.x) - fish.yaw) * turn;
-        fish.pitch += (THREE.MathUtils.clamp(Math.atan2(displacement.y, planar), -0.5, 0.5) - fish.pitch) * turn;
+        if (planar > 1e-5) {
+          fish.yaw = wrapAngle(fish.yaw + wrapAngle(Math.atan2(-displacement.z, displacement.x) - fish.yaw) * turn);
+          fish.pitch += (THREE.MathUtils.clamp(Math.atan2(displacement.y, planar), -0.5, 0.5) - fish.pitch) * turn;
+        }
       }
-      pose.position.copy(fish.pos);
+      pose.position.set(fish.pos.x - cx, fish.pos.y - cy, fish.pos.z - cz);
       // The local +X nose follows the direction of travel. The tail uses θ_y=A sin(kt+φ).
       pose.rotation.set(0, fish.yaw, fish.pitch);
       pose.scale.setScalar(size);
@@ -381,8 +395,9 @@ function fishSchool(scene, center, count, radius, palette, medium, random, updat
   });
 }
 
-function turtle(scene, center, radius, phase, updates) {
+function turtle(scene, center, radius, phase, updates, registry) {
   const turtle = groupAt(scene, 'Sea turtle', center);
+  turtle.rotation.order = 'YXZ'; // yaw, then gentle bank into turns, then pitch
   const skin = matte('#77a899', '#2b7266', 0.23);
   const shell = matte('#547860', '#2f705e', 0.1);
   const plates = [matte('#9a9265'), matte('#798966'), matte('#657e5c')];
@@ -404,11 +419,64 @@ function turtle(scene, center, radius, phase, updates) {
     part(turtle, orb, skin, [-1.05, -0.18, side * 0.73], [0.49, 0.113, 0.44]).rotation.y = side * 0.57;
     fins.push([side, pivot]);
   }
+  // Clearance covers head (+2.06 m), fore flippers (±2.11 m), rear flippers (-1.54 m), and flapping height.
+  const margin = 2.3;
+  const marginY = 1.35;
+  const pos = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const previous = new THREE.Vector3();
+  const state = { yaw: 0, pitch: 0, bank: 0 };
+  const stepOpts = {
+    margin,
+    marginY,
+    lookahead: 3.6,
+    followRate: 2.6,
+    maxSpeed: 4.6,
+    dt: 1 / 60,
+    reset: false,
+    limit,
+    maxDepth
+  };
+  let obstacles = null;
+  let lastTime = null;
+  registry?.turtles.push({ root: turtle, margin, marginY, center, radius });
   updates.push((time) => {
+    obstacles ??= filterNearbyObstacles(rockObstacles, center, radius + 18);
+    let dt = lastTime === null ? 0 : time - lastTime;
+    const reset = dt <= 0 || dt > 0.25;
+    if (reset) dt = 1 / 60;
+    lastTime = time;
     const theta = time * 0.23 + phase;
-    turtle.position.set(center[0] + radius * Math.cos(theta), center[1] + 0.7 * Math.sin(theta * 2), center[2] + radius * Math.sin(theta));
-    turtle.rotation.y = Math.atan2(-Math.cos(theta), -Math.sin(theta));
-    turtle.rotation.z = 0.08 * Math.cos(theta * 2);
+    target.set(
+      center[0] + radius * Math.cos(theta),
+      center[1] + 0.7 * Math.sin(theta * 2),
+      center[2] + radius * Math.sin(theta)
+    );
+    if (reset) {
+      state.yaw = Math.atan2(-Math.cos(theta), -Math.sin(theta));
+      state.pitch = 0;
+      state.bank = 0;
+    }
+    previous.copy(pos);
+    stepOpts.dt = dt;
+    stepOpts.reset = reset;
+    stepCreatureAroundObstacles(pos, target, obstacles, state, stepOpts);
+    const dx = pos.x - previous.x;
+    const dy = pos.y - previous.y;
+    const dz = pos.z - previous.z;
+    if (!reset && dx * dx + dy * dy + dz * dz > 1e-8) {
+      const planar = Math.hypot(dx, dz);
+      if (planar > 1e-5) {
+        const turnTo = Math.atan2(-dz, dx);
+        const delta = wrapAngle(turnTo - state.yaw);
+        const turn = 1 - Math.exp(-3.6 * dt);
+        state.yaw = wrapAngle(state.yaw + delta * turn);
+        state.pitch += (THREE.MathUtils.clamp(Math.atan2(dy, planar), -0.4, 0.4) - state.pitch) * turn;
+        state.bank += (THREE.MathUtils.clamp(-delta * 1.4, -0.32, 0.32) - state.bank) * turn;
+      }
+    }
+    turtle.position.copy(pos);
+    turtle.rotation.set(state.bank, state.yaw, state.pitch);
     for (const [side, pivot] of fins) pivot.rotation.x = side * Math.sin(time * 3.8 + phase) * 0.61;
   });
 }
@@ -425,7 +493,7 @@ const mantaWing = (() => {
 
 // Manta ray gliding on an ellipse x = x0 + Rx cos(wt+phi), z = z0 + Rz sin(wt+phi). Like the fish it bends
 // around rocks (wide margin for the wingspan), faces its real direction of travel and banks into turns.
-function mantaRay(scene, center, rx, rz, speed, phase, updates) {
+function mantaRay(scene, center, rx, rz, speed, phase, updates, registry) {
   const root = groupAt(scene, 'Manta ray', center);
   root.rotation.order = 'YXZ'; // yaw, then bank about the nose axis, then pitch
   root.scale.setScalar(1.7);
@@ -444,45 +512,61 @@ function mantaRay(scene, center, rx, rz, speed, phase, updates) {
     part(pivot, mantaWing, wingSkin, [0, 0, 0]).scale.z = side;
     wings.push([side, pivot]);
   }
+  // At scale 1.7, wingtips span ±5.07 m and tail reaches -5.44 m; banked flapping wingtips reach ±3.6 m vertically.
+  const margin = 5.75;
+  const marginY = 3.65;
   const pos = new THREE.Vector3();
   const target = new THREE.Vector3();
   const previous = new THREE.Vector3();
+  const state = { yaw: 0, pitch: 0, bank: 0 };
+  const stepOpts = {
+    margin,
+    marginY,
+    lookahead: 5.0,
+    followRate: 2.8,
+    maxSpeed: 9.0,
+    dt: 1 / 60,
+    reset: false,
+    limit,
+    maxDepth
+  };
   let obstacles = null;
   let lastTime = null;
-  let yaw = 0;
-  let pitch = 0;
-  let bank = 0;
+  registry?.mantas.push({ root, margin, marginY, center, rx, rz });
   updates.push((time) => {
-    obstacles ??= nearbyRockObstacles(center, Math.max(rx, rz) + 8);
+    obstacles ??= filterNearbyObstacles(rockObstacles, center, Math.max(rx, rz) + 22);
     let dt = lastTime === null ? 0 : time - lastTime;
     const reset = dt <= 0 || dt > 0.25;
     if (reset) dt = 1 / 60;
     lastTime = time;
     const angle = time * speed + phase;
-    target.set(rx * Math.cos(angle), 2.2 * Math.sin(angle * 0.6 + phase), rz * Math.sin(angle));
-    pushOutOfRocks(target, obstacles, 3.2, true);
-    previous.copy(pos);
+    target.set(
+      center[0] + rx * Math.cos(angle),
+      center[1] + 2.2 * Math.sin(angle * 0.6 + phase),
+      center[2] + rz * Math.sin(angle)
+    );
     if (reset) {
-      pos.copy(target);
-      yaw = Math.atan2(-Math.cos(angle) * Math.sign(speed), -Math.sin(angle) * Math.sign(speed));
-    } else {
-      pos.lerp(target, 1 - Math.exp(-3 * dt));
+      state.yaw = Math.atan2(-Math.cos(angle) * Math.sign(speed), -Math.sin(angle) * Math.sign(speed));
+      state.pitch = 0;
+      state.bank = 0;
     }
-    pushOutOfRocks(pos, obstacles, 3.2, false);
-    pushOutOfRocks(pos, obstacles, 3.2, false);
+    previous.copy(pos);
+    stepOpts.dt = dt;
+    stepOpts.reset = reset;
+    stepCreatureAroundObstacles(pos, target, obstacles, state, stepOpts);
     const dx = pos.x - previous.x;
     const dy = pos.y - previous.y;
     const dz = pos.z - previous.z;
     if (!reset && dx * dx + dz * dz > 1e-8) {
       const turnTo = Math.atan2(-dz, dx);
-      const delta = wrapAngle(turnTo - yaw);
+      const delta = wrapAngle(turnTo - state.yaw);
       const turn = 1 - Math.exp(-3 * dt);
-      yaw += delta * turn;
-      pitch += (THREE.MathUtils.clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.35, 0.35) - pitch) * turn;
-      bank += (THREE.MathUtils.clamp(-delta * 2.2, -0.55, 0.55) - bank) * turn;
+      state.yaw = wrapAngle(state.yaw + delta * turn);
+      state.pitch += (THREE.MathUtils.clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.35, 0.35) - state.pitch) * turn;
+      state.bank += (THREE.MathUtils.clamp(-delta * 2.2, -0.55, 0.55) - state.bank) * turn;
     }
-    root.position.set(center[0] + pos.x, center[1] + pos.y, center[2] + pos.z);
-    root.rotation.set(bank, yaw, pitch);
+    root.position.copy(pos);
+    root.rotation.set(state.bank, state.yaw, state.pitch);
     const flap = 0.38 * Math.sin(time * 1.7 + phase) + 0.1;
     for (const [side, pivot] of wings) pivot.rotation.x = side * flap;
   });
@@ -533,7 +617,7 @@ function bubbleStreams(scene, random) {
   };
 }
 
-function buildMidwater(scene, random, updates, colliders) {
+function buildMidwater(scene, random, updates, colliders, registry) {
   const cliffs = groupAt(scene, 'Midwater basalt stacks', [0, 0, 0]);
   const stacks = [[-20, -50, -18, 8], [19, -47, -21, 7.3], [29, -62, 4, 9], [-25, -62, 7, 9.5], [-10, -67, -32, 8.1]];
   for (const [index, [x, y, z, size]] of stacks.entries()) {
@@ -541,17 +625,17 @@ function buildMidwater(scene, random, updates, colliders) {
   }
   batchStaticMeshes(cliffs);
   const silvers = ['#78b7bb', '#7cc6d1', '#a0b8c3'];
-  fishSchool(scene, [1, -35, -10], 11, 7.4, silvers, true, random, updates);
-  fishSchool(scene, [-7, -50, -12], 13, 8.3, silvers, true, random, updates);
-  fishSchool(scene, [9, -64, -15], 10, 7.6, silvers, true, random, updates);
-  turtle(scene, [-2.3, -39.2, -7.5], 6.2, 1.08, updates);
-  turtle(scene, [2.4, -54.3, -11], 8.3, 2.35, updates);
-  turtle(scene, [-10.4, -65.1, -13.8], 7.3, 0.58, updates);
-  mantaRay(scene, [0, -31, -12], 24, 16, 0.11, 0.3, updates);
-  mantaRay(scene, [2, -44, -14], 18, 22, -0.09, 2.1, updates);
+  fishSchool(scene, [1, -35, -10], 11, 7.4, silvers, true, random, updates, registry);
+  fishSchool(scene, [-7, -50, -12], 13, 8.3, silvers, true, random, updates, registry);
+  fishSchool(scene, [9, -64, -15], 10, 7.6, silvers, true, random, updates, registry);
+  turtle(scene, [-2.3, -39.2, -7.5], 6.2, 1.08, updates, registry);
+  turtle(scene, [2.4, -54.3, -11], 8.3, 2.35, updates, registry);
+  turtle(scene, [-10.4, -65.1, -13.8], 7.3, 0.58, updates, registry);
+  mantaRay(scene, [0, -31, -12], 24, 16, 0.11, 0.3, updates, registry);
+  mantaRay(scene, [2, -44, -14], 18, 22, -0.09, 2.1, updates, registry);
 }
 
-function jellyfish(scene, center, scale, color, phase, hasLight, updates) {
+function jellyfish(scene, center, scale, color, phase, hasLight, updates, registry) {
   const root = groupAt(scene, 'Bioluminescent jellyfish', center, phase);
   root.scale.setScalar(scale);
   const lit = new THREE.Color(color);
@@ -580,15 +664,39 @@ function jellyfish(scene, center, scale, color, phase, hasLight, updates) {
   const light = hasLight ? new THREE.PointLight(color, 12, 11, 2) : null;
   if (light) root.add(light);
 
-  const bounds = new THREE.Sphere(new THREE.Vector3().fromArray(center), scale * 4 + 1.6);
+  // Bell radius (~1.05*scale) plus hanging tendrils (down to -2.61*scale) stay strictly clear of rocks & seafloor.
+  const margin = scale * 1.25 + 0.35;
+  const marginY = scale * 2.65 + 0.35;
+  const anchor = new THREE.Vector3().fromArray(center);
+  const bounds = new THREE.Sphere(anchor.clone(), scale * 4 + 2.2);
+  const resolveOpts = { marginY, limit, maxDepth, seafloorClearance: scale * 2.8 + 1.5 };
+  let obstacles = null;
+  let anchored = false;
+  registry?.jellyfish.push({ root, scale, margin, marginY, anchor });
   updates.push((time, frustum) => {
+    if (!anchored) {
+      obstacles = filterNearbyObstacles(rockObstacles, center, scale * 4 + 16);
+      resolveCreatureObstacles(anchor, obstacles, margin + 1.35, {
+        marginY: marginY + 0.7,
+        limit,
+        maxDepth,
+        seafloorClearance: scale * 2.8 + 2.2
+      });
+      bounds.center.copy(anchor);
+      root.position.copy(anchor);
+      anchored = true;
+    }
     const visible = frustum.intersectsSphere(bounds);
     bell.visible = rim.visible = halo.visible = threads.visible = visible;
     if (!visible && !light) return;
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.65 + phase);
     const width = 0.92 + pulse * 0.12;
-    root.position.set(center[0] + Math.sin(time * 0.31 + phase) * 1.08,
-      center[1] + Math.sin(time * 0.68 + phase) * 0.52, center[2] + Math.cos(time * 0.27 + phase) * 0.95);
+    root.position.set(
+      anchor.x + Math.sin(time * 0.31 + phase) * 1.08,
+      anchor.y + Math.sin(time * 0.68 + phase) * 0.52,
+      anchor.z + Math.cos(time * 0.27 + phase) * 0.95
+    );
+    resolveCreatureObstacles(root.position, obstacles, margin, resolveOpts);
     if (light) light.intensity = 11 + pulse * 13;
     if (!visible) return;
     bell.scale.set(width, 0.76 - 0.18 * pulse, width);
@@ -613,7 +721,7 @@ function jellyfish(scene, center, scale, color, phase, hasLight, updates) {
   });
 }
 
-function anglerfish(scene, center, phase, updates) {
+function anglerfish(scene, center, phase, updates, registry) {
   const body = groupAt(scene, 'Abyssal anglerfish', center);
   const skin = matte('#394661', '#242a55', 0.38);
   const fin = new THREE.MeshStandardMaterial({ color: '#564771', side: THREE.DoubleSide, emissive: '#2b1d52', emissiveIntensity: 0.32 });
@@ -640,17 +748,68 @@ function anglerfish(scene, center, phase, updates) {
   halo.position.set(0.83, 0.6, 0);
   lamp.position.copy(halo.position);
   stalk.add(halo, lamp);
+  // Clearance covers jaw (+1.40 m), tail tip (-1.69 m), and luminous lure stalk (+1.34 m).
+  const margin = 1.9;
+  const marginY = 1.45;
+  const pos = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const previous = new THREE.Vector3();
+  const state = { yaw: 0, pitch: 0 };
+  const stepOpts = {
+    margin,
+    marginY,
+    lookahead: 3.0,
+    followRate: 3.0,
+    maxSpeed: 4.6,
+    dt: 1 / 60,
+    reset: false,
+    limit,
+    maxDepth,
+    seafloorClearance: 2.0
+  };
+  let obstacles = null;
+  let lastTime = null;
+  registry?.anglers.push({ root: body, margin, marginY, center });
   updates.push((time) => {
+    obstacles ??= filterNearbyObstacles(rockObstacles, center, 5.2 + 18);
+    let dt = lastTime === null ? 0 : time - lastTime;
+    const reset = dt <= 0 || dt > 0.25;
+    if (reset) dt = 1 / 60;
+    lastTime = time;
     const theta = time * 0.32 + phase;
-    body.position.set(center[0] + Math.cos(theta) * 5.2, center[1] + 0.9 * Math.sin(theta * 2), center[2] + Math.sin(theta) * 5.2);
-    body.rotation.y = Math.atan2(-Math.cos(theta), -Math.sin(theta));
+    target.set(
+      center[0] + Math.cos(theta) * 5.2,
+      center[1] + 0.9 * Math.sin(theta * 2),
+      center[2] + Math.sin(theta) * 5.2
+    );
+    if (reset) {
+      state.yaw = Math.atan2(-Math.cos(theta), -Math.sin(theta));
+      state.pitch = 0;
+    }
+    previous.copy(pos);
+    stepOpts.dt = dt;
+    stepOpts.reset = reset;
+    stepCreatureAroundObstacles(pos, target, obstacles, state, stepOpts);
+    const dx = pos.x - previous.x;
+    const dy = pos.y - previous.y;
+    const dz = pos.z - previous.z;
+    if (!reset && dx * dx + dy * dy + dz * dz > 1e-8) {
+      const planar = Math.hypot(dx, dz);
+      if (planar > 1e-5) {
+        const turn = 1 - Math.exp(-4.0 * dt);
+        state.yaw = wrapAngle(state.yaw + wrapAngle(Math.atan2(-dz, dx) - state.yaw) * turn);
+        state.pitch += (THREE.MathUtils.clamp(Math.atan2(dy, planar), -0.4, 0.4) - state.pitch) * turn;
+      }
+    }
+    body.position.copy(pos);
+    body.rotation.set(0, state.yaw, state.pitch);
     tail.rotation.y = Math.sin(time * 6.4 + phase) * 0.47;
     stalk.rotation.z = 0.15 * Math.sin(time * 2.4 + phase);
     lamp.intensity = 12 + 5 * Math.sin(time * 2.8 + phase);
   });
 }
 
-function buildAbyss(scene, random, updates, colliders) {
+function buildAbyss(scene, random, updates, colliders, registry) {
   const floorGeometry = new THREE.PlaneGeometry(142, 142, 36, 36);
   const vertices = floorGeometry.attributes.position;
   const sand = [];
@@ -679,25 +838,36 @@ function buildAbyss(scene, random, updates, colliders) {
     const z = (random() - 0.7) * 62;
     const height = 0.55 + random() * 3.8;
     outcrop(vents, [x, -121 + height * 0.28, z], [0.6 + random() * 2.1, height, 0.5 + random() * 1.9], i, random, colliders);
+    let maxVentRise = 0;
     for (let bloom = 0; bloom < 3; bloom++) {
       const base = [x + (random() - 0.5) * 1.3, -120.8, z + (random() - 0.5) * 1.6];
-      const end = [base[0] + 0.19, base[1] + height * (0.78 + random()), base[2]];
+      const ventRise = height * (0.78 + random());
+      if (ventRise > maxVentRise) maxVentRise = ventRise;
+      const end = [base[0] + 0.19, base[1] + ventRise, base[2]];
       rod(vents, ventColors[i % 2], base, end, 0.052 + random() * 0.075);
       part(vents, orb, ventColors[i % 2], end, [0.17, 0.084, 0.17]);
     }
+    addOceanObstacle(
+      rockObstacles,
+      [x, -120.8 + maxVentRise * 0.5, z],
+      [1.15, Math.max(0.6, maxVentRise * 0.55), 1.15],
+      0,
+      { preferHorizontal: true }
+    );
   }
   batchStaticMeshes(vents);
+  // Sparse deep-water jellyfish in the upper-to-mid abyss (-74 m to -101 m), keeping the seafloor clear.
   const glowColors = ['#62dff2', '#ae8fff', '#7b9fff', '#65efd2'];
-  for (let index = 0; index < 22; index++) {
-    const y = -73 - index * 1.99;
+  for (let index = 0; index < ABYSS_JELLYFISH_COUNT; index++) {
+    const y = -74 - index * 4.5;
     const angle = index * 2.399;
-    const radius = 5.4 + random() * 14.8;
+    const radius = 8.0 + random() * 14.0;
     const center = [Math.cos(angle) * radius, y, -9.1 + Math.sin(angle) * radius * 0.8];
-    jellyfish(scene, center, 0.77 + random() * 0.66, glowColors[index % 4], random() * TAU, index % 5 === 0, updates);
+    jellyfish(scene, center, 0.77 + random() * 0.66, glowColors[index % 4], random() * TAU, index % 3 === 0, updates, registry);
   }
-  anglerfish(scene, [-2.2, -87.1, -10.2], 1.67, updates);
-  anglerfish(scene, [5.1, -103.2, -13.3], 2.09, updates);
-  anglerfish(scene, [-3.8, -114.1, -10.1], 3.7, updates);
+  anglerfish(scene, [-2.2, -87.1, -10.2], 1.67, updates, registry);
+  anglerfish(scene, [5.1, -103.2, -13.3], 2.09, updates, registry);
+  anglerfish(scene, [-3.8, -114.1, -10.1], 3.7, updates, registry);
 }
 
 function createSurfaceLight(scene) {
@@ -819,6 +989,27 @@ function oceanAtmosphere(scene) {
   };
 }
 
+export function buildUnderwaterWorld(scene) {
+  const random = seededRandom(72841);
+  rockObstacles.length = 0;
+  const animations = [];
+  const oceanColliders = [];
+  const fauna = { schools: [], turtles: [], mantas: [], anglers: [], jellyfish: [] };
+  const atmosphere = oceanAtmosphere(scene);
+  animations.push(createSurfaceLight(scene), suspendedParticles(scene, random));
+  buildReef(scene, random, animations, oceanColliders);
+  fishSchool(scene, [-2.5, -9.1, -9.5], 14, 4.7, ['#ffc56f', '#f49b53', '#f9d586'], false, random, animations, fauna);
+  fishSchool(scene, [6.7, -16.2, -13.3], 13, 5.8, ['#8de3e6', '#6faadb', '#f9977c'], false, random, animations, fauna);
+  fishSchool(scene, [-11.4, -23, -19.6], 14, 6.7, ['#f2b768', '#9c9de0', '#f88a7d'], false, random, animations, fauna);
+  buildMidwater(scene, random, animations, oceanColliders, fauna);
+  buildAbyss(scene, random, animations, oceanColliders, fauna);
+  animations.push(bubbleStreams(scene, random));
+  const portal = createPortal(scene, { name: 'Return Portal Ring', position: [8, -2, -3.3] });
+  // Keep marine fauna clear of the solid return portal housing without blocking the player drone.
+  addOceanObstacle(rockObstacles, [8, -2, -3.3], [2.05, 2.05, 0.85], 0);
+  return { animations, oceanColliders, rockObstacles, atmosphere, portal, fauna, diver };
+}
+
 export function startUnderwater() {
   const runtime = createRuntime({ fov: 64, far: 155, resumeLabel: 'Resume descent' });
   const { scene, camera } = runtime;
@@ -827,20 +1018,7 @@ export function startUnderwater() {
     camera.lookAt(0, -10.4, -12);
   }
   placeAtReef();
-  const random = seededRandom(72841);
-  rockObstacles.length = 0;
-  const animations = [];
-  const oceanColliders = [];
-  const atmosphere = oceanAtmosphere(scene);
-  animations.push(createSurfaceLight(scene), suspendedParticles(scene, random));
-  buildReef(scene, random, animations, oceanColliders);
-  fishSchool(scene, [-2.5, -9.1, -9.5], 14, 4.7, ['#ffc56f', '#f49b53', '#f9d586'], false, random, animations);
-  fishSchool(scene, [6.7, -16.2, -13.3], 13, 5.8, ['#8de3e6', '#6faadb', '#f9977c'], false, random, animations);
-  fishSchool(scene, [-11.4, -23, -19.6], 14, 6.7, ['#f2b768', '#9c9de0', '#f88a7d'], false, random, animations);
-  buildMidwater(scene, random, animations, oceanColliders);
-  buildAbyss(scene, random, animations, oceanColliders);
-  animations.push(bubbleStreams(scene, random));
-  const portal = createPortal(scene, { name: 'Return Portal Ring', position: [8, -2, -3.3] });
+  const { animations, oceanColliders, atmosphere, portal } = buildUnderwaterWorld(scene);
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
   const swim = new THREE.Vector3();

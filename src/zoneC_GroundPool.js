@@ -4,6 +4,7 @@ import { academicBuildingOptions } from './academicBuilding.js';
 import { worldOutline } from './campusFootprints.js';
 import { rounded } from './campusLayout.js';
 import { canteenBuildingOptions, getCanteenPatioMaterials } from './canteenBuilding.js';
+import { buildCivilSeatingWall } from './civilSeatingWall.js';
 import { buildFieldShelter } from './fieldShelter.js';
 import { buildGroundEnclosure } from './groundEnclosure.js';
 import { batchStaticMeshes, box, createPortal, cylinder, groupAt, part, rod } from './sceneKit.js';
@@ -265,7 +266,8 @@ export function buildGroundPool(scene, kit) {
   kit.building(zone, 'civil', 'civil', {
     title: 'CIVIL BUILDING', subtitle: 'DEPARTMENT OF CIVIL ENGINEERING',
     doors: [{ x: 2.13, title: 'Civil Engineering', width: 2.6, glass: true }],
-    windows: [{ x: -4.65, width: 2.55 }, { x: 7.2, width: 2.9 }]
+    windows: [{ x: -4.65, width: 2.55 }, { x: 7.2, width: 2.9 }],
+    details: (params) => buildCivilSeatingWall(kit, params)
   });
   buildCanteen(zone, kit);
   kit.direction(zone, { x: 12.85, z: -50.34, title: 'SWIMMING POOL ↑', subtitle: 'FOLLOW THE NORTH PATH', width: 2.64 });

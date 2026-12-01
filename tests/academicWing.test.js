@@ -7,6 +7,8 @@ import { createCampusKit } from '../src/buildingFactory.js';
 import { perimeterWalls } from '../src/campusBoundary.js';
 import { blockedAt } from '../src/campusCollision.js';
 import { academicWingBounds, worldOutline } from '../src/campusFootprints.js';
+import { buildCivilSeatingWall } from '../src/civilSeatingWall.js';
+import { createCseExterior } from '../src/cseExterior.js';
 import { buildGroundEnclosure, computeGroundEnclosureBounds } from '../src/groundEnclosure.js';
 
 function withFakeCanvas(fn) {
@@ -26,13 +28,28 @@ function withFakeCanvas(fn) {
     createElement(tag) {
       if (tag !== 'canvas') return {};
       return { width: 256, height: 256, getContext: () => fakeCtx };
+    },
+    createElementNS() {
+      const listeners = {};
+      return {
+        addEventListener(type, fn) { listeners[type] = fn; },
+        removeEventListener() {},
+        set src(_v) { queueMicrotask(() => listeners.error?.(new Error('offline'))); }
+      };
     }
   };
-  try {
-    return fn();
-  } finally {
+  const restore = () => {
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
+  };
+  try {
+    const result = fn();
+    if (result && typeof result.finally === 'function') return result.finally(restore);
+    restore();
+    return result;
+  } catch (err) {
+    restore();
+    throw err;
   }
 }
 
@@ -64,6 +81,23 @@ test('Academic wing builds recessed A-116, deep Medical alcove with right handwa
     assert.ok(stairsGroup.children.find((c) => c.name === '1-storey roof edge railing'));
     assert.ok(stairsGroup.children.find((c) => c.name === '2-storey roof edge railing'));
     assert.equal(stairsGroup.children.filter((c) => c.name === 'AC outdoor unit').length, 2);
+
+    // 2b. Perpendicular ground flight (!sideApproach) stays inset >= 1.25 m from -width/2 so it clears the adjacent CSE corner
+    const perpSpec = { ...wingSpec, yaw: 90 };
+    const perpParent = new THREE.Group();
+    const perpWing = kit.building(perpParent, 'official', 'academic', academicBuildingOptions(kit), {
+      spec: perpSpec, wallSurfaces: [], extraDoors: [], story: 3.3, trim: kit.materials.white
+    });
+    perpWing.position.set(0, 0, 0);
+    perpWing.rotation.y = 0;
+    perpWing.updateMatrixWorld(true);
+    const perpStairs = perpWing.children.find((c) => c.name === 'Academic wing exterior stairs');
+    const lowerFlight = perpStairs.children.find((c) => c.name === 'Ground-to-lower-roof flight');
+    const lowerBox = new THREE.Box3().setFromObject(lowerFlight);
+    assert.ok(lowerBox.min.x >= -perpSpec.width / 2 + 1.20,
+      `ground stair flight must stay inset >= 1.20 m from -width/2 to clear CSE corner (got inset ${(lowerBox.min.x + perpSpec.width / 2).toFixed(3)} m)`);
+    assert.ok(perpStairs.children.find((c) => c.name === '1-storey roof edge railing (west)'),
+      'shifted ground stair landing must include west eave railing segment back to the corner');
 
     // 3. Recessed A-116 Student Welfare bay sits inward from -depth/2 in wingRoot-local space
     const welfareBay = wingRoot.children.find((c) => c.name === 'Students Welfare A-116 bay');
@@ -208,5 +242,57 @@ test('Ground enclosure dynamically wraps scaled/shifted lawn and sports court wi
     fenceRoot.updateMatrixWorld(true);
     assert.ok(fenceRoot.children.find((c) => c.name === 'Ground entrance path'));
     assert.ok(fenceRoot.children.filter((c) => c.name === 'Raised ground seating curb').length === 2);
+  });
+});
+
+test('CSE building includes 2nd-floor terrace entrance door on +X elevation and Civil includes curved courtyard seating wall', async () => {
+  const map = JSON.parse(readFileSync(new URL('../CAMPUS_MAP.json', import.meta.url), 'utf8'));
+
+  await withFakeCanvas(async () => {
+    const kit = createCampusKit(map);
+    const parent = new THREE.Group();
+
+    // 1. CSE 2nd-floor terrace door on +X elevation facing the Academic 1-storey roof terrace
+    const cseOptions = await createCseExterior(kit);
+    const cseRoot = kit.building(parent, 'cse', 'cse', cseOptions);
+    cseRoot.updateMatrixWorld(true);
+    const terraceDoor = cseRoot.getObjectByName('CSE 2nd-floor terrace door');
+    assert.ok(terraceDoor, 'CSE +X elevation must include CSE 2nd-floor terrace door');
+    const doorBox = new THREE.Box3().setFromObject(terraceDoor);
+    assert.ok(doorBox.min.y >= 3.2 && doorBox.max.y <= 7.5,
+      `CSE 2nd-floor terrace door must sit on the 2nd-floor terrace row (got y=${doorBox.min.y.toFixed(2)}..${doorBox.max.y.toFixed(2)})`);
+
+    // 2. Civil Building front curved seating wall, brick walkway, concrete manhole apron, and low bench colliders
+    const civilRoot = kit.building(parent, 'civil', 'civil', {
+      title: 'CIVIL BUILDING', subtitle: 'DEPARTMENT OF CIVIL ENGINEERING',
+      doors: [{ x: 2.13, title: 'Civil Engineering', width: 2.6, glass: true }],
+      windows: [{ x: -4.65, width: 2.55 }, { x: 7.2, width: 2.9 }],
+      details: (params) => buildCivilSeatingWall(kit, params)
+    });
+    civilRoot.updateMatrixWorld(true);
+    for (const name of [
+      'Civil courtyard seating wall',
+      'Civil seating brick walkway',
+      'Civil seating concrete apron',
+      'Civil apron manhole cover',
+      'Civil seating curved return'
+    ]) {
+      assert.ok(civilRoot.getObjectByName(name), `Civil building must include "${name}"`);
+    }
+
+    const runtimeBoundary = { ...map.boundary, walls: perimeterWalls(map) };
+    const getRawTop = ({ group, local }) => {
+      const m = group.matrixWorld.elements;
+      return m[13] + local.top * m[5];
+    };
+    const spec = map.buildings.civil;
+    const [[curbX, curbZ]] = worldOutline([[0, spec.depth / 2 + 3.15]], spec);
+    const [[walkX, walkZ]] = worldOutline([[0, spec.depth / 2 + 1.55]], spec);
+    assert.equal(blockedAt(curbX, curbZ, 0.35, kit.colliders, runtimeBoundary, getRawTop), true,
+      'seating wall must block ground clipping at y = 0.35 m');
+    assert.equal(blockedAt(curbX, curbZ, 1.7, kit.colliders, runtimeBoundary, getRawTop), false,
+      'drone at y = 1.7 m must clear the 0.50 m seating wall');
+    assert.equal(blockedAt(walkX, walkZ, 1.7, kit.colliders, runtimeBoundary, getRawTop), false,
+      'brick sidewalk between Civil colonnade and seating wall must stay open');
   });
 });

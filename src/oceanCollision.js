@@ -57,6 +57,7 @@ export function createOceanObstacle([x, y, z], [sx, sy, sz], rotation = 0, optio
     sz,
     maxS: Math.max(sx, sy, sz),
     preferHorizontal: Boolean(options.preferHorizontal),
+    allowTopEscape: Boolean(options.allowTopEscape),
     r00: rot.r00,
     r01: rot.r01,
     r02: rot.r02,
@@ -111,6 +112,7 @@ export function addEllipsoidCollider(
     rz,
     maxR: Math.max(rx, ry, rz),
     preferHorizontal: Boolean(options.preferHorizontal),
+    allowTopEscape: Boolean(options.allowTopEscape),
     r00: rot.r00,
     r01: rot.r01,
     r02: rot.r02,
@@ -186,7 +188,7 @@ function projectOutOfOrientedEllipsoid(pos, c, ax, ay, az, maxR, forceHorizontal
         }
         wgy = 0;
       }
-    } else if (hLen > 1e-5) {
+    } else if (hLen > 1e-5 && !(c.allowTopEscape && wgy > 0)) {
       wgy *= 0.12;
     }
     gx = c.r00 * wgx + c.r10 * wgy + c.r20 * wgz;
@@ -356,14 +358,32 @@ function resolveCreatureObstaclesCore(
   for (let pass = 0; pass < maxPasses; pass++) {
     let pushed = false;
     const forceHorizontal = pass >= 4;
+    let sumX = 0;
+    let sumZ = 0;
+    let hits = 0;
     for (let i = 0; i < obstacles.length; i++) {
       const o = obstacles[i];
       const ax = o.sx + margin;
       const ay = o.sy + marginY;
       const az = o.sz + margin;
       const maxR = Math.max(ax, ay, az);
+      const beforeX = pos.x;
+      const beforeZ = pos.z;
       if (projectOutOfOrientedEllipsoid(pos, o, ax, ay, az, maxR, forceHorizontal)) {
         pushed = true;
+        hits++;
+        sumX += pos.x - beforeX;
+        sumZ += pos.z - beforeZ;
+      }
+    }
+    // If squeezed in a narrow pinch between 2+ overlapping columns, accelerate along the net escape vector
+    // (where opposing pinch axes cancel out and the open-water direction reinforces).
+    if (hits >= 2 && pass >= 2) {
+      const netLen = Math.hypot(sumX, sumZ);
+      if (netLen > 1e-5) {
+        const boost = Math.min(0.6, 0.15 + pass * 0.04);
+        pos.x += (sumX / netLen) * boost;
+        pos.z += (sumZ / netLen) * boost;
       }
     }
 
@@ -393,7 +413,7 @@ export function resolveCreatureObstacles(pos, obstacles, margin = 0, {
   maxDepth = 120,
   surfaceClearance = Math.max(0.5, marginY + 0.35),
   seafloorClearance = Math.max(0.8, marginY + 0.5),
-  maxPasses = 12
+  maxPasses = 24
 } = {}) {
   return resolveCreatureObstaclesCore(
     pos, obstacles, margin, marginY, limit, maxDepth, surfaceClearance, seafloorClearance, maxPasses
@@ -424,11 +444,11 @@ export function stepCreatureAroundObstacles(pos, target, obstacles, state, {
     // Start comfortably buffered away from rock surfaces, then guarantee strict hard clearance.
     resolveCreatureObstaclesCore(
       pos, obstacles, margin + lookahead * 0.35, marginY + lookahead * 0.2,
-      limit, maxDepth, surfaceClearance, seafloorClearance, 12
+      limit, maxDepth, surfaceClearance, seafloorClearance, 24
     );
     resolveCreatureObstaclesCore(
       pos, obstacles, margin, marginY,
-      limit, maxDepth, surfaceClearance, seafloorClearance, 12
+      limit, maxDepth, surfaceClearance, seafloorClearance, 24
     );
     return pos;
   }
@@ -491,7 +511,7 @@ export function stepCreatureAroundObstacles(pos, target, obstacles, state, {
     let wnx = o.r00 * lgx + o.r01 * lgy + o.r02 * lgz;
     let wny = o.r10 * lgx + o.r11 * lgy + o.r12 * lgz;
     let wnz = o.r20 * lgx + o.r21 * lgy + o.r22 * lgz;
-    if (o.preferHorizontal && Math.hypot(wnx, wnz) > 1e-4) {
+    if (o.preferHorizontal && !(o.allowTopEscape && wny > 0) && Math.hypot(wnx, wnz) > 1e-4) {
       wny *= 0.15;
     }
     const wnLen = Math.hypot(wnx, wny, wnz);
@@ -554,7 +574,10 @@ export function stepCreatureAroundObstacles(pos, target, obstacles, state, {
     pos.x += dsx;
     pos.y += dsy;
     pos.z += dsz;
-    resolveCreatureObstacles(pos, obstacles, margin, resolveOpts);
+    resolveCreatureObstaclesCore(
+      pos, obstacles, margin, marginY,
+      limit, maxDepth, surfaceClearance, seafloorClearance, 24
+    );
   }
   return pos;
 }

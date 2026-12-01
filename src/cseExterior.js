@@ -75,17 +75,60 @@ function buildGround({ root, width, depth, story, facade }, { foundation, plaste
   }
 }
 
+function buildTerraceDoor(elevation, materials, { px, bottom, rowHeight, bayWidth }) {
+  // 2nd-floor CSE entrance doorway opening onto the 1-storey Academic roof terrace (photo 42)
+  const doorGroup = groupAt(elevation, 'CSE 2nd-floor terrace door', [px, bottom, 0]);
+  const innerW = Math.max(1.5, bayWidth - 0.28);
+  const innerH = rowHeight - 0.34;
+  // White plastered bay infill wall replacing the terracotta lattice screen in this doorway bay
+  box(doorGroup, materials.plaster, [bayWidth, innerH, 0.10], [0, rowHeight / 2, 0.02]);
+
+  // Concrete sill stepping cleanly up to the 1-storey Academic roof terrace deck (y = bottom + 0.54 ≈ 3.84 m)
+  const deckOffset = Math.min(0.54, rowHeight * 0.16);
+  const doorW = Math.min(1.86, innerW * 0.72);
+  const doorH = Math.min(2.26, innerH - deckOffset - 0.36);
+  box(doorGroup, materials.plaster, [doorW + 0.32, deckOffset, 0.26], [0, deckOffset / 2 + 0.06, 0.10]);
+
+  // Dark steel outer door frame & recessed shadowed interior vestibule backing
+  const frameY = deckOffset + doorH / 2 + 0.06;
+  box(doorGroup, materials.doorFrame, [doorW + 0.18, doorH + 0.16, 0.16], [0, frameY, 0.08]);
+  box(doorGroup, materials.doorLeaf, [doorW, doorH, 0.07], [0, frameY, 0.115]);
+
+  // Double institutional entrance door leaves with upper glass vision panes & vertical aluminum push handles
+  const leafW = (doorW - 0.06) / 2;
+  for (const side of [-1, 1]) {
+    const lx = side * (leafW / 2 + 0.015);
+    const glass = part(doorGroup, unitPlane, materials.doorGlass, [lx, frameY + doorH * 0.10, 0.156],
+      [leafW - 0.22, doorH * 0.56, 1]);
+    glass.castShadow = false;
+    // Aluminum stile / kick-plate trim & vertical handle bar
+    box(doorGroup, materials.aluminum, [0.028, 0.34, 0.042], [side * 0.11, deckOffset + 1.08, 0.175]);
+    box(doorGroup, materials.aluminum, [leafW - 0.06, 0.045, 0.02], [lx, deckOffset + 0.22, 0.155]);
+  }
+  // Center meeting stile mullion
+  box(doorGroup, materials.doorFrame, [0.048, doorH, 0.055], [0, frameY, 0.15]);
+
+  // Transom glass fanlight & subtle institutional blue door header plaque above the doorway
+  const transomH = Math.min(0.36, Math.max(0.22, rowHeight - (deckOffset + doorH + 0.42)));
+  const transomY = deckOffset + doorH + 0.14 + transomH / 2;
+  box(doorGroup, materials.doorFrame, [doorW + 0.18, transomH + 0.08, 0.14], [0, transomY, 0.08]);
+  const transom = part(doorGroup, unitPlane, materials.doorGlass, [0, transomY, 0.154], [doorW - 0.06, transomH - 0.04, 1]);
+  transom.castShadow = false;
+  return doorGroup;
+}
+
 function buildScreen(root, materials, { width, depth, facade }, levels) {
   const elevations = [
-    { span: width, x: 0, z: facade, angle: 0 },
-    { span: depth, x: width / 2, z: 0, angle: Math.PI / 2 },
-    { span: width, x: 0, z: -facade, angle: Math.PI },
-    { span: depth, x: -width / 2, z: 0, angle: -Math.PI / 2 }
+    { id: 'front', span: width, x: 0, z: facade, angle: 0 },
+    { id: 'right', span: depth, x: width / 2, z: 0, angle: Math.PI / 2 },
+    { id: 'back', span: width, x: 0, z: -facade, angle: Math.PI },
+    { id: 'left', span: depth, x: -width / 2, z: 0, angle: -Math.PI / 2 }
   ];
-  for (const { span, x, z, angle } of elevations) {
+  for (const { id, span, x, z, angle } of elevations) {
     const elevation = groupAt(root, 'Terracotta screen elevation', [x, 0, z], angle);
     const bays = Math.max(1, Math.round(span / 3.2) - 1);
     const pitch = span / (bays + 1);
+    const terraceDoorBay = id === 'right' ? Math.max(1, bays - 2) : -1;
     for (let row = 0; row < levels.length - 1; row++) {
       const bottom = levels[row];
       const rowHeight = levels[row + 1] - bottom;
@@ -98,13 +141,17 @@ function buildScreen(root, materials, { width, depth, facade }, levels) {
         const px = cursor + bayWidth / 2;
         const postWidth = Math.min(bayWidth * 0.3, 0.28);
         box(elevation, materials.plaster, [postWidth, rowHeight, 0.19], [cursor, y, 0.063]);
-        part(elevation, unitPlane, rowMaterials[end ? 1 : 0], [px, y, 0.051], [bayWidth, rowHeight - 0.38, 1]);
-        if (row > 0 && !end) {
-          const frame = Math.min(0.83, bayWidth * 0.6);
-          const trim = 0.105;
-          for (const sign of [-1, 1]) {
-            box(elevation, materials.plaster, [frame, trim, 0.086], [px, y + sign * (frame - trim) / 2, 0.1]);
-            box(elevation, materials.plaster, [trim, frame - trim * 2, 0.086], [px + sign * (frame - trim) / 2, y, 0.1]);
+        if (row === 1 && bay === terraceDoorBay && !end) {
+          buildTerraceDoor(elevation, materials, { px, bottom, rowHeight, bayWidth });
+        } else {
+          part(elevation, unitPlane, rowMaterials[end ? 1 : 0], [px, y, 0.051], [bayWidth, rowHeight - 0.38, 1]);
+          if (row > 0 && !end) {
+            const frame = Math.min(0.83, bayWidth * 0.6);
+            const trim = 0.105;
+            for (const sign of [-1, 1]) {
+              box(elevation, materials.plaster, [frame, trim, 0.086], [px, y + sign * (frame - trim) / 2, 0.1]);
+              box(elevation, materials.plaster, [trim, frame - trim * 2, 0.086], [px + sign * (frame - trim) / 2, y, 0.1]);
+            }
           }
         }
         cursor += bayWidth;
@@ -156,7 +203,11 @@ export async function createCseExterior(kit) {
     screens: brickScreen(),
     fascia: photo && standard('#ffffff', { map: photo, roughness: 0.85 }),
     blue: standard('#304968'),
-    roofDeck: standard('#7b7569')
+    roofDeck: standard('#7b7569'),
+    doorFrame: standard('#2f353a', { metalness: 0.42, roughness: 0.56 }),
+    doorLeaf: standard('#1d2429', { roughness: 0.72 }),
+    aluminum: standard('#c9ced1', { metalness: 0.58, roughness: 0.34 }),
+    doorGlass: kit.materials.shadeGlass
   };
   return {
     facadePad: 0.18,

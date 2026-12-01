@@ -70,21 +70,26 @@ export function buildAcademicStairs(kit, {
   const lowerSteps = Math.ceil(lowerRoofY / 0.18);
   const lowerRun = lowerSteps * treadDepth;
 
-  // The surveyed placement has a narrow passage behind the wing. Run the flight along it.
-  const cornerX = -width / 2 + 0.65;
+  const upperRise = upperLandingY - lowerRoofY;
+  const upperSteps = Math.ceil(upperRise / 0.18);
+  const upperRun = Math.min(upperSteps * treadDepth, width - endWidth - landingDepth - 0.8);
+  const innerCornerX = width / 2 - endWidth;
+  const upperFootX = innerCornerX - landingDepth - Math.max(0, upperRun);
+
+  // Offset the ground flight cleanly away from the -X building junction so the right railing and treads
+  // never clip into the adjacent CSE building corner pier.
+  const maxInset = Math.max(0.1, upperFootX - (-width / 2) - stairWidth - 1.0);
+  const lowerEdgeInset = Math.min(1.35, maxInset);
+  const cornerX = -width / 2 + Math.min(1.15, maxInset);
   const lowerFoot = sideApproach
     ? [cornerX + landingDepth + lowerRun, 0, rearRoofEdge - halfWidth]
-    : [-width / 2 + halfWidth + 0.1, 0, rearRoofEdge - landingDepth - lowerRun];
+    : [-width / 2 + lowerEdgeInset + halfWidth, 0, rearRoofEdge - landingDepth - lowerRun];
   const lower = flight('Ground-to-lower-roof flight', lowerFoot, sideApproach ? Math.PI / 2 : Math.PI,
     lowerRoofY, lowerRun, lowerSteps, stairWidth);
   box(lower, kit.materials.concrete, [stairWidth + 0.16, 0.1, 0.65], [0, 0.05, 0.33]);
   landing(lower, 'Lower roof landing', lowerRoofY, lowerRun, sideApproach ? -1 : 0, sideApproach, 0, stairWidth);
 
-  const upperRise = upperLandingY - lowerRoofY;
-  const upperSteps = Math.ceil(upperRise / 0.18);
-  const upperRun = Math.min(upperSteps * treadDepth, width - endWidth - landingDepth - 0.8);
   if (upperRun <= 0) return;
-  const innerCornerX = width / 2 - endWidth;
   // Expand the upper flight across the full depth of the 1-storey roof strip while clearing the 2-storey roof trim.
   const upperWallOffset = Math.min(
     Math.max(roofOverhang, trimOverhang) + 0.16,
@@ -95,17 +100,24 @@ export function buildAcademicStairs(kit, {
     lowerDepth - depth / 2 - upperWallOffset - upperWidth / 2,
     -depth / 2 + 0.08 + upperWidth / 2
   );
-  const upperFootX = innerCornerX - landingDepth - upperRun;
   const upper = flight('Lower-roof-to-upper-landing flight',
     [upperFootX, lowerRoofY, upperZ], -Math.PI / 2, upperRise, upperRun, upperSteps, upperWidth);
   const landingBridge = opensToUpperRoof ? Math.max(0, lowerDepth - depth / 2 - roofOverhang - (upperZ + upperWidth / 2)) : 0;
   landing(upper, 'Upper roof landing', upperRise, upperRun, opensToUpperRoof ? 1 : 0, false, landingBridge, upperWidth);
 
-  // Continuous front terrace handrail along the exposed -Z eave of the 1-storey roof from lower stairs to upper stair foot
-  const railStartX = sideApproach ? cornerX - 0.02 : -width / 2 + stairWidth + 0.05;
+  // Continuous front terrace handrail along the exposed -Z eave of the 1-storey roof on both sides of the lower landing
+  const terraceRailZ = -depth / 2 + 0.08;
+  const rightGapEndX = (sideApproach ? cornerX : -width / 2 + lowerEdgeInset) - 0.04;
+  if (rightGapEndX - (-width / 2 + 0.08) > 0.35) {
+    const rightStartX = -width / 2 + 0.08;
+    const rightRail = groupAt(stairs, '1-storey roof edge railing (west)', [0, lowerRoofY, terraceRailZ], -Math.PI / 2);
+    stairRail(rightRail, metal, 0, [0, -rightStartX], [0, -rightGapEndX]);
+    addLocalCollider(kit.colliders, stairs, (rightStartX + rightGapEndX) / 2, terraceRailZ, rightGapEndX - rightStartX, 0.14,
+      true, lowerRoofY + railHeight, lowerRoofY);
+  }
+  const railStartX = sideApproach ? cornerX + landingDepth + 0.04 : -width / 2 + lowerEdgeInset + stairWidth + 0.05;
   const railEndX = upperFootX - 0.04;
   if (railEndX - railStartX > 0.6) {
-    const terraceRailZ = -depth / 2 + 0.08;
     const terraceRail = groupAt(stairs, '1-storey roof edge railing', [0, lowerRoofY, terraceRailZ], -Math.PI / 2);
     stairRail(terraceRail, metal, 0, [0, -railStartX], [0, -railEndX]);
     addLocalCollider(kit.colliders, stairs, (railStartX + railEndX) / 2, terraceRailZ, railEndX - railStartX, 0.14,
