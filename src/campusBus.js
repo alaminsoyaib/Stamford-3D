@@ -81,9 +81,11 @@ export function buildCampusBus(parent, { x, z, yaw = 0, width = 2.89, depth = 8.
   badgeMap.colorSpace = THREE.SRGBColorSpace;
   const badge = standard('#ffffff', { map: badgeMap, transparent: true, depthWrite: false });
 
-  function panel(parent, material, x, y, z, width, height) {
+  function panel(parent, material, x, y, z, width, height, name) {
     const mesh = part(parent, unitPlane, material, [x, y, z], [width, height, 1]);
     mesh.castShadow = false;
+    if (name) mesh.name = name;
+    return mesh;
   }
 
   function window(parent, x, width, bottom, top, frame, split = false) {
@@ -126,7 +128,11 @@ export function buildCampusBus(parent, { x, z, yaw = 0, width = 2.89, depth = 8.
       if (index === 1) box(elevation, paint, [pitch, windowTop - top, 0.045], [paneX, (top + windowTop) / 2, -0.023]);
     }
     panel(elevation, dust, 0, 1.2, 0.003, depth - 0.23, 0.51);
-    panel(elevation, badge, sideX(axles[1] - 0.09), 1.14, 0.007, 0.47, 0.61);
+    const wheelArchTop = tireRadius * 2 + 0.085;
+    const badgeHeight = 0.44;
+    const badgeWidth = badgeHeight * (0.47 / 0.61);
+    const badgeY = (wheelArchTop + (beltline - 0.02)) / 2 + 0.0185;
+    panel(elevation, badge, sideX(axles[1] - 0.09), badgeY, 0.007, badgeWidth, badgeHeight, 'Varsity bus crest');
     const forwardX = sideX(doorCenter);
     for (const edge of [windowStart, windowEnd, halfLength - 0.06]) {
       box(elevation, paint, [0.11, windowTop - beltline, 0.056],

@@ -146,6 +146,66 @@ export function resolveEditorLandPosition(boundary, prevX, prevZ, nextX, nextZ, 
   return { x, z, clamped: true };
 }
 
+export function snapPoseToPerimeterWall(map, x, z, backOffset, { snapDistance = 2.2, wallFaceOffset = 0.195 } = {}) {
+  if (!map?.boundary || !Number.isFinite(x) || !Number.isFinite(z) || !(backOffset > 0)) {
+    return { snapped: false, x, z };
+  }
+  const walls = map.boundary.walls ?? perimeterWalls(map);
+  if (!Array.isArray(walls) || !walls.length) return { snapped: false, x, z };
+  const round4 = (v) => Number(v.toFixed(4));
+  const targetDist = wallFaceOffset + backOffset;
+  let best = null;
+
+  for (const seg of walls) {
+    const [ax, az] = seg.a;
+    const [bx, bz] = seg.b;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.2) continue;
+    const tx = dx / len;
+    const tz = dz / len;
+    const along = (x - ax) * tx + (z - az) * tz;
+    if (along < -0.5 || along > len + 0.5) continue;
+    const clampedAlong = Math.min(len, Math.max(0, along));
+    const cx = ax + tx * clampedAlong;
+    const cz = az + tz * clampedAlong;
+
+    const n1 = [-tz, tx];
+    const n2 = [tz, -tx];
+    const probe = 0.6;
+    const in1 = insideLand(map.boundary, cx + n1[0] * probe, cz + n1[1] * probe);
+    const in2 = insideLand(map.boundary, cx + n2[0] * probe, cz + n2[1] * probe);
+    let inx;
+    let inz;
+    if (in1 && !in2) {
+      [inx, inz] = n1;
+    } else if (in2 && !in1) {
+      [inx, inz] = n2;
+    } else {
+      const dot1 = (x - cx) * n1[0] + (z - cz) * n1[1];
+      [inx, inz] = dot1 >= 0 ? n1 : n2;
+    }
+
+    const perpDist = (x - cx) * inx + (z - cz) * inz;
+    const gap = Math.abs(perpDist - targetDist);
+    if (perpDist < -0.6 || gap > snapDistance) continue;
+    if (!best || gap < best.gap) {
+      const yaw = Math.atan2(-inx, -inz);
+      best = {
+        snapped: true,
+        gap,
+        wallId: seg.id,
+        x: round4(cx + inx * targetDist),
+        z: round4(cz + inz * targetDist),
+        yaw,
+        yawDeg: round4(yaw * 180 / Math.PI)
+      };
+    }
+  }
+  return best ?? { snapped: false, x, z };
+}
+
 export function campusGatePose(map) {
   return { ...map.gate, ...map.elements?.['entry-gate'] };
 }

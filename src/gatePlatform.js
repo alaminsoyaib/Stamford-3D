@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addLocalCollider, standard } from './buildingFactory.js';
+import { snapPoseToPerimeterWall } from './campusBoundary.js';
 import { canvasTexture, groupAt, cylinder, part, rod, seededRandom } from './sceneKit.js';
 
 const id = 'gate-platform';
@@ -52,12 +53,19 @@ export function buildGatePlatform(zone, kit, gate) {
   const elements = map.elements ??= {};
   if (!elements[id]) {
     // The reference looks toward the inside of the gate. Its left side is the right side on entry.
-    const offset = new THREE.Vector3(19.5, 0, -(dimensions.depth / 2 + 0.43));
+    const offset = new THREE.Vector3(19.5, 0, -(dimensions.depth / 2 + 0.195));
     const center = gate.localToWorld(offset);
     elements[id] = {
       ...dimensions, x: center.x, z: center.z, yaw: THREE.MathUtils.radToDeg(gate.rotation.y)
     };
     if (map.deck?.includes('entry-gate') || map.removedObjects?.includes('entry-gate')) (map.deck ??= []).push(id);
+  }
+  const scaleZ = elements[id].scale?.[2] ?? 1;
+  const snapped = snapPoseToPerimeterWall(map, elements[id].x, elements[id].z, ((elements[id].depth ?? dimensions.depth) / 2) * scaleZ, { snapDistance: 2.5 });
+  if (snapped.snapped) {
+    elements[id].x = snapped.x;
+    elements[id].z = snapped.z;
+    elements[id].yaw = snapped.yawDeg;
   }
   const { width, depth, height } = elements[id];
   const root = groupAt(zone, 'Gate-side tiled platform', [0, 0, 0]);

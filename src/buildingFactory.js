@@ -578,12 +578,20 @@ export function createCampusKit(map) {
         if (window.counter) box(root, materials.concrete, [window.width + 0.4, 0.11, 0.38], [x, 1.14, face + 0.16]);
       }
       if (options.title) {
+        const mountedOnParapet = Boolean(options.awning && frontFloors === 1);
+        const signWidth = Math.min(options.signWidth || Math.min(originalWidth - 0.3, 6.3), Math.max(1.2, width - 0.16));
+        const signHeight = mountedOnParapet ? 0.52 : 0.67;
+        const signY = mountedOnParapet ? height + 0.28 : height - 0.19;
+        const signZ = facade + roofTrimOverhang + 0.035;
+        const backingDepth = mountedOnParapet ? 0.16 : 0.05;
+        box(root, materials.steel, [signWidth + 0.08, signHeight + 0.06, backingDepth],
+          [0, signY, signZ - backingDepth / 2 - 0.004]);
         const panel = sign(root, {
-          title: options.title, subtitle: options.subtitle, width: options.signWidth || Math.min(originalWidth - 0.3, 6.3),
-          height: 0.67, position: [0, height - 0.19, facade + 0.2],
+          title: options.title, subtitle: options.subtitle, width: signWidth,
+          height: signHeight, position: [0, signY, signZ],
           background: style === 'cafe' ? '#9e4136' : '#18365e'
         });
-        panel.scale.x = Math.min(panel.scale.x, width - 0.1);
+        panel.name = 'Building title sign';
       }
       if (!options.exterior && !lowerDepth && frontFloors > 1) upperWindows(root, width, depth, 1, frontFloors);
       if (options.details) {

@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { maxBuildingFloors, maxBuildingSpan } from './buildingFactory.js';
 import { limitScale, rounded, validateCampusLayout } from './campusLayout.js';
-import { campusGatePose, closestOnEdge, fitsLand, insideLand, landExtent, perimeterWalls, resolveEditorLandPosition } from './campusBoundary.js';
+import { campusGatePose, closestOnEdge, fitsLand, insideLand, landExtent, perimeterWalls, resolveEditorLandPosition, snapPoseToPerimeterWall } from './campusBoundary.js';
 import { createDeckDrag } from './campusDeckDrag.js';
 import { createDeckPreviews } from './campusDeckPreviews.js';
 import { createLandEditor } from './campusLandEditor.js';
@@ -565,9 +565,32 @@ export function createCampusEditor(runtime, kit, onEdit, onToggle, onLayoutChang
     });
   }
 
+  function wallSnapBackOffset(entry) {
+    const templateId = entry?.spec?.template ?? entry?.id;
+    if (templateId === 'gate-platform') {
+      return ((entry.spec?.depth ?? 3.8862) / 2) * (entry.root?.scale?.z ?? entry.spec?.scale?.[2] ?? 1);
+    }
+    if (templateId === 'gate-planting-bed') {
+      return 1.12 * (entry.root?.scale?.z ?? entry.spec?.scale?.[2] ?? 1);
+    }
+    return 0;
+  }
+
   function changed(commit = true) {
     if (!selected) return;
     if (!selected.buildingId) limitScale(selected);
+    const snapOffset = !selected.buildingId && gizmo.getMode() !== 'rotate' ? wallSnapBackOffset(selected) : 0;
+    if (snapOffset > 0 && (gizmo.dragging || (commit && beforeEdit && (
+      beforeEdit.pose[0] !== selected.root.position.x || beforeEdit.pose[2] !== selected.root.position.z
+      || beforeEdit.pose[6] !== selected.root.scale.z
+    )))) {
+      const snapped = snapPoseToPerimeterWall(kit.map, selected.root.position.x, selected.root.position.z, snapOffset);
+      if (snapped.snapped) {
+        selected.root.position.x = snapped.x;
+        selected.root.position.z = snapped.z;
+        selected.root.rotation.y = snapped.yaw;
+      }
+    }
     if (commit && kit.map.boundary.points && beforeEdit && !selected.buildingId) {
       const { x, z } = selected.root.position;
       const isPool = selected.id === 'pool';
@@ -708,6 +731,13 @@ export function createCampusEditor(runtime, kit, onEdit, onToggle, onLayoutChang
     }
     const position = { x: snap(groundPoint.x), z: snap(groundPoint.z) };
     const entry = placement.entry;
+    const snapOffset = wallSnapBackOffset(entry);
+    if (snapOffset > 0) {
+      const snapped = snapPoseToPerimeterWall(kit.map, position.x, position.z, snapOffset);
+      if (snapped.snapped) {
+        return { position: { x: snapped.x, z: snapped.z }, yaw: snapped.yaw, valid: true };
+      }
+    }
     const valid = entry?.id === 'pool' ? poolFits(kit.map.boundary, position.x, position.z)
       : insideLand(kit.map.boundary, position.x, position.z);
     return { position, valid };
@@ -740,7 +770,7 @@ export function createCampusEditor(runtime, kit, onEdit, onToggle, onLayoutChang
     } else {
       const { position } = target;
       footprint.position.set(position.x, 0.15, position.z);
-      footprint.rotation.y = previewSize.yaw;
+      footprint.rotation.y = target.yaw ?? previewSize.yaw;
       footprint.scale.set(previewSize.width, 1, previewSize.depth);
     }
     footprint.material.color.set(target.valid === false ? 0xf58f87 : 0x9fd9ff);
@@ -801,6 +831,11 @@ export function createCampusEditor(runtime, kit, onEdit, onToggle, onLayoutChang
     if (!entry) {
       message('This wall has no room for another door.');
       return;
+    }
+    if (Number.isFinite(target.yaw)) {
+      entry.root.rotation.y = target.yaw;
+      kit.layout.write(entry);
+      kit.refreshColliders(entry.root);
     }
     refreshAffected(entry);
     setPlacement();
@@ -914,6 +949,16 @@ export function createCampusEditor(runtime, kit, onEdit, onToggle, onLayoutChang
     if (overDeck(event) || (pointer.entry.id === 'pool' && !poolFits(boundary, x, z))) return;
     let nextX = x;
     let nextZ = z;
+    let nextYaw = pointer.entry.root.rotation.y;
+    const snapOffset = wallSnapBackOffset(pointer.entry);
+    if (snapOffset > 0) {
+      const snapped = snapPoseToPerimeterWall(kit.map, nextX, nextZ, snapOffset);
+      if (snapped.snapped) {
+        nextX = snapped.x;
+        nextZ = snapped.z;
+        nextYaw = snapped.yaw;
+      }
+    }
     if (!insideLand(boundary, nextX, nextZ, 0, !boundary.points)) {
       const resolved = resolveEditorLandPosition(
         boundary,
@@ -925,9 +970,11 @@ export function createCampusEditor(runtime, kit, onEdit, onToggle, onLayoutChang
       nextX = resolved.x;
       nextZ = resolved.z;
     }
-    if (pointer.entry.root.position.x === nextX && pointer.entry.root.position.z === nextZ) return;
+    if (pointer.entry.root.position.x === nextX && pointer.entry.root.position.z === nextZ
+      && pointer.entry.root.rotation.y === nextYaw) return;
     pointer.entry.root.position.x = nextX;
     pointer.entry.root.position.z = nextZ;
+    pointer.entry.root.rotation.y = nextYaw;
     changed(false);
   }
 
@@ -1295,6 +1342,7 @@ export function createCampusEditor(runtime, kit, onEdit, onToggle, onLayoutChang
     else {
       entry.root.position.x = target.position.x;
       entry.root.position.z = target.position.z;
+      if (Number.isFinite(target.yaw)) entry.root.rotation.y = target.yaw;
     }
     changed(false);
     const afterPose = captureTransform(entry);

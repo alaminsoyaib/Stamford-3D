@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addLocalCollider, standard } from './buildingFactory.js';
+import { snapPoseToPerimeterWall } from './campusBoundary.js';
 import { clayPot, leafGeometry } from './gatePlatform.js';
 import { groupAt, part, rod, seededRandom } from './sceneKit.js';
 
@@ -89,9 +90,16 @@ export function buildGatePlantingBed(zone, kit, gate) {
   const { map, materials: m, foliage } = kit;
   const elements = map.elements ??= {};
   if (!elements[id]) {
-    const center = gate.localToWorld(new THREE.Vector3(11.65, 0, -1.83));
+    const center = gate.localToWorld(new THREE.Vector3(11.65, 0, -(1.12 + 0.195)));
     elements[id] = { x: center.x, z: center.z, yaw: THREE.MathUtils.radToDeg(gate.rotation.y), width, depth };
     if (map.deck?.includes('entry-gate') || map.removedObjects?.includes('entry-gate')) (map.deck ??= []).push(id);
+  }
+  const scaleZ = elements[id].scale?.[2] ?? 1;
+  const snapped = snapPoseToPerimeterWall(map, elements[id].x, elements[id].z, 1.12 * scaleZ, { snapDistance: 2.5 });
+  if (snapped.snapped) {
+    elements[id].x = snapped.x;
+    elements[id].z = snapped.z;
+    elements[id].yaw = snapped.yawDeg;
   }
   const root = groupAt(zone, 'Gate-side planting bed', [0, 0, 0]);
   kit.layout.add(id, root);

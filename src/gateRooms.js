@@ -8,6 +8,35 @@ const skirting = 0.25;
 const ribHeight = 0.027;
 const roofProfiles = new Map();
 
+function sheetUndersideY(frontZ, sheetDepth, crest, rise, z) {
+  return crest + rise * ((frontZ - z) / sheetDepth) - ribHeight * 2;
+}
+
+function slopedWallCap(parent, material, width, depth, bottomY, frontTopY, backTopY) {
+  const hx = width / 2;
+  const hz = depth / 2;
+  const positions = [];
+  const uvs = [];
+  const quad = (a, b, c, d) => {
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+  };
+  // Outward-wound solid sloped prism sealing the flat wall top cleanly up to the pitched corrugated roof underside.
+  quad([-hx, bottomY, hz], [hx, bottomY, hz], [hx, frontTopY, hz], [-hx, frontTopY, hz]);
+  quad([hx, bottomY, -hz], [-hx, bottomY, -hz], [-hx, backTopY, -hz], [hx, backTopY, -hz]);
+  quad([hx, bottomY, hz], [hx, bottomY, -hz], [hx, backTopY, -hz], [hx, frontTopY, hz]);
+  quad([-hx, bottomY, -hz], [-hx, bottomY, hz], [-hx, frontTopY, hz], [-hx, backTopY, -hz]);
+  quad([-hx, frontTopY, hz], [hx, frontTopY, hz], [hx, backTopY, -hz], [-hx, backTopY, -hz]);
+  quad([-hx, bottomY, -hz], [hx, bottomY, -hz], [hx, bottomY, hz], [-hx, bottomY, hz]);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.computeVertexNormals();
+  const mesh = part(parent, geometry, material, [0, 0, 0]);
+  mesh.name = 'Sloped roof wall cap';
+  return mesh;
+}
+
 function corrugatedSheet(parent, material, width, depth, x, frontZ, crest, rise) {
   const ribs = Math.max(1, Math.round(width / 0.16));
   const steps = ribs * 8;
@@ -136,21 +165,30 @@ export function createGateRoomModels({ materials, colliders }) {
     const rear = facade - 2.14;
     const edge = facade + 0.14;
     const crest = story + 0.075;
+    const nookRise = 0.12;
+    const nookSheetDepth = edge - rear + 0.1;
+    const rearTop = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, rear) + 0.006;
+    const frontPurlinY = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, facade + 0.02) - 0.025;
+    const rearPurlinY = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, rear + 0.09) - 0.025;
     const group = groupAt(root, 'Open guard shelter', [x, 0, 0]);
-    corrugatedSheet(group, graySheet, nookWidth + 0.04, edge - rear + 0.1, 0, edge, crest, 0.12);
+    corrugatedSheet(group, graySheet, nookWidth + 0.04, nookSheetDepth, 0, edge, crest, nookRise);
     box(group, materials.concrete, [nookWidth, 0.04, edge - rear], [0, 0.02, (edge + rear) / 2]);
-    box(group, backing, [nookWidth, crest, 0.11], [0, crest / 2, rear]);
-    addLocalCollider(colliders, root, x, rear, nookWidth, 0.16, true, crest, 0);
+    box(group, backing, [nookWidth, rearTop, 0.11], [0, rearTop / 2, rear]);
+    addLocalCollider(colliders, root, x, rear, nookWidth, 0.16, true, rearTop, 0);
     for (const z of [rear + 0.09, facade - 0.92, facade + 0.02]) {
-      rod(group, steel, [-nookWidth / 2, crest - 0.08, z], [nookWidth / 2, crest - 0.08, z], 0.025);
+      const py = sheetUndersideY(edge, nookSheetDepth, crest, nookRise, z) - 0.025;
+      rod(group, steel, [-nookWidth / 2, py, z], [nookWidth / 2, py, z], 0.025);
     }
     const postX = -nookWidth / 2 + 0.05;
-    rod(group, steel, [postX, 0, facade + 0.02], [postX, crest - 0.07, facade + 0.02], 0.031);
-    addLocalCollider(colliders, root, x + postX, facade + 0.02, 0.12, 0.12, true, crest, 0);
+    for (const sideX of [postX, nookWidth / 2 - 0.05]) {
+      rod(group, steel, [sideX, rearPurlinY, rear + 0.09], [sideX, frontPurlinY, facade + 0.02], 0.024);
+    }
+    rod(group, steel, [postX, 0, facade + 0.02], [postX, frontPurlinY, facade + 0.02], 0.031);
+    addLocalCollider(colliders, root, x + postX, facade + 0.02, 0.12, 0.12, true, frontPurlinY, 0);
     box(group, materials.wood, [0.94, 0.05, 0.62], [0.52, 0.78, facade - 0.31]);
     box(group, materials.wood, [0.86, 0.67, 0.49], [0.52, 0.39, facade - 0.31]);
     addLocalCollider(colliders, root, x + 0.52, facade - 0.31, 0.94, 0.62, true, 0.82, 0);
-    addLocalCollider(colliders, root, x, (edge + rear) / 2, nookWidth + 0.04, edge - rear + 0.1, true, crest + 0.14, crest - 0.12);
+    addLocalCollider(colliders, root, x, (edge + rear) / 2, nookWidth + 0.04, nookSheetDepth, true, crest + nookRise + 0.02, crest - 0.12);
   }
 
   function meterCage(front, x) {
@@ -218,18 +256,28 @@ export function createGateRoomModels({ materials, colliders }) {
       const eave = facade + (guardian ? 0.37 : 0.78);
       const crest = height - story + measuredEave - (guardian ? 0.14 : 0);
       const overhang = guardian ? 0.06 : 0.19;
+      const roofRise = 0.13;
       const sheetDepth = depth + eave - facade + 0.13;
+      const frontTopY = sheetUndersideY(eave, sheetDepth, crest, roofRise, facade) + 0.005;
+      const backTopY = sheetUndersideY(eave, sheetDepth, crest, roofRise, -depth / 2) + 0.005;
+      slopedWallCap(root, plaster, width, depth, height, frontTopY, backTopY);
       corrugatedSheet(root, guardian ? graySheet : blueSheet, width + overhang * 2, sheetDepth,
-        0, eave, crest, 0.13);
-      addLocalCollider(colliders, root, 0, eave - sheetDepth / 2, width + overhang * 2, sheetDepth, true, crest + 0.14, crest - 0.14);
-      box(root, guardian ? steel : fascia, [width + 0.035, guardian ? 0.14 : 0.26, 0.16],
-        [0, height + (guardian ? 0.062 : 0.121), facade + 0.012]);
+        0, eave, crest, roofRise);
+      addLocalCollider(colliders, root, 0, eave - sheetDepth / 2, width + overhang * 2, sheetDepth, true, crest + roofRise + 0.02, crest - 0.14);
+      const fasciaBottom = height;
+      const fasciaTop = frontTopY + 0.004;
+      box(root, guardian ? steel : fascia, [width + 0.035, fasciaTop - fasciaBottom, 0.16],
+        [0, (fasciaBottom + fasciaTop) / 2, facade + 0.012]);
       const frontRailY = crest - ribHeight * 2 - 0.026;
       box(root, steel, [width + overhang * 2, 0.05, 0.048], [0, frontRailY, eave - 0.09]);
       for (const fraction of [-0.43, 0.02, 0.43]) {
         const x = width * fraction;
         rod(root, steel, [x, height - 0.53, facade + 0.027], [x, frontRailY, eave - 0.09], 0.025);
       }
+      // Rear overhang purlin tucked cleanly beneath the trailing corrugated sheet edge
+      const backRailZ = -depth / 2 - 0.06;
+      const backRailY = sheetUndersideY(eave, sheetDepth, crest, roofRise, backRailZ) - 0.024;
+      box(root, steel, [width + overhang * 2, 0.045, 0.045], [0, backRailY, backRailZ]);
     }
   });
   return { guard: room(false), guardian: room(true) };

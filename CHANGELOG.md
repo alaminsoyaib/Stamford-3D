@@ -6,6 +6,10 @@ Record completed changes here, with verification when it helps a future handoff.
 
 ### Added
 
+- Added magnetic perimeter wall snapping (`snapPoseToPerimeterWall` in `src/campusBoundary.js`) for the Gate-side tiled platform (`gate-platform`) and Gate-side planting bed (`gate-planting-bed`):
+  - Automatically snaps both facilities' straight back edges and yaw angles razor-flush (`0.195 m` from wall centerline) and parallel against the nearest perimeter wall on load (`src/gatePlatform.js`, `src/gatePlantingBed.js`), closing gaps even for existing saved layouts.
+  - Live-snaps both position and yaw angle in the Layout Editor (`src/campusEditor.js`) whenever dragging, gizmo-moving, scaling, duplicating, or restoring either facility (or copies of them) within `2.2 m` of any straight or diagonal perimeter wall, while allowing free placement further inside campus.
+  - Added unit tests in `tests/gateRooms.test.js`. Verified with `node --check`, `python -m json.tool`, `node --test`, and `npm run build`.
 - Extracted pure 3D collision and boundary-resolution physics into `src/campusCollision.js` with oriented bounding-box (OBB) depenetration in `src/campusFootprints.js`, plus unit tests in `tests/campusCollision.test.js`.
 - Improved briefing controls loading UX on Campus and Ocean landing pages:
   - Replaced the disabled/grayed-out "Enter campus" and "Begin descent" buttons during scene initialization with the dedicated loading status text ("Building the campus scene…").
@@ -44,6 +48,24 @@ Record completed changes here, with verification when it helps a future handoff.
 
 ### Changed
 
+- Rebuilt the Main Campus Entry Gate in a dedicated `src/mainGate.js` module (wired into `src/zoneA_GateGarden.js`) to match both the street-side and interior Siddeswari Road campus entrance photos:
+  - Modeled exposed terracotta red brick with crisp white running-bond mortar joints (true world-scaled UVs) across the left guardhouse wall, recessed pedestrian security doorway, stepped middle-left gate pier, and right gate pier.
+  - Added accurate street-side plaques using the genuine Stamford crest artwork: left white marble bilingual tile (Bangla & English sections each with crest + small wall floodlight above), center borderless indigo-navy **`PLEASE STOP AND SHOW YOUR ID`** plaque with centered crest and mesh vent cage, and right **`WELCOME TO SIDDESWARI CAMPUS`** marble rules plaque with subtle crest + single-line `Stamford University Bangladesh` and the full campus security/ID notice text.
+  - Built the deep royal/navy-blue sliding steel vehicle gate on ground & overhead tracks: smooth matte street face with white plate, **ribbed structural steel interior face** (perimeter box frame, mitered corner braces, vertical channel ribs, and outer ladder rungs), open royal-blue stepped-bar upper grille transom, and light-blue top security spear pickets — parked on the right half so the left `3.1 m` driveway (including center `x = -3` straight ahead from Checkpoint 1) stays wide open at `y = 1.7 m`.
+  - Built the asymmetric full-bleed Stamford blue overhead signboard (`STAMFORD UNIVERSITY BANGLADESH` / `51, Siddeswari Road, Dhaka-1217`) with the genuine Stamford crest on the street face, **weathered galvanized sheet-metal backing** on the campus-facing interior side, the curved overhead pole floodlight above it, plus the interior sky-blue utility plinth, upper pier mesh cage, and wall-mounted metal security cabinet.
+  - Added unit test verification in `tests/gateRooms.test.js`. Verified with `node --check`, `python -m json.tool`, `node --test`, and `npm run build`.
+- Fixed the Varsity Bus side crest logo overlapping the front wheel arch and window beltline (`src/campusBus.js`):
+  - Resized the crest proportionally (`0.34 m × 0.44 m`) and raised its center to `y = 1.175 m` (`bottom = 0.955 m`, `top = 1.395 m`), leaving clean painted blue margins above the `0.873 m` front wheel arch cutout and below the `1.44 m` aluminum beltline trim on both bus sides.
+  - Added unit test verification in `tests/buildingSigns.test.js`. Verified with `node --check`, `python -m json.tool`, `node --test`, and `npm run build`.
+- Fixed building title signs clipping into awnings and roof trim (`src/buildingFactory.js`):
+  - Mounted 1-storey awning building title signs (`CAMPUS PARKING`, `CSE LIBRARY`) cleanly on the roof parapet fascia above the awning (`y = height + 0.28`, `height = 0.52`, `z = facade + 0.235`) with a solid backing frame so neither the awning nor roof trim cuts through the lettering from ground or drone eye height.
+  - Advanced all other building title signs clear of the `roofTrimOverhang` (`facade + 0.235`) with a slim steel backing frame to eliminate roof-trim z-fighting across campus buildings.
+  - Added unit test coverage in `tests/buildingSigns.test.js`. Verified with `node --check`, `python -m json.tool`, `node --test`, and `npm run build`.
+- Fixed floating corrugated roof gaps on the Gate Guard Room, Guardian Room, and Open Guard Shelter (`src/gateRooms.js`):
+  - Added a sloped solid plaster roof-base cap (`Sloped roof wall cap`) extending from story height (`2.80 m`) cleanly up to the pitched underside of the corrugated metal sheets across all four walls, closing the `0.25–0.40 m` daylight gap while preserving the measured 10 ft 3 in (`3.1242 m`) front eave height.
+  - Extended the front blue/steel fascia beams cleanly to the roof underside and added a rear overhang support purlin beneath the trailing sheet edge.
+  - Raised the Open Guard Shelter rear backing wall flush to its sloped roof underside (`~2.94 m`) and pitched its steel purlins and side rafters along the roof slope.
+  - Added unit test coverage in `tests/gateRooms.test.js`. Verified with `node --check`, `python -m json.tool`, `node --test`, and `npm run build`.
 - Refined Academic Wing geometry/mesh/railings and added Central Ground chain-link fence boundary, raised sitting curbs, ground entrance path, and banyan sitting bench:
   - Recessed `A-116` Students' Welfare bay inward beneath the 2nd-floor overhang, deepened the Medical Center alcove (`~2.15 m`) with the concrete handwash basin & blue bucket on the right inner wall (`-X`), `A-117` + fire extinguishers at the back, and `A-118` Medical Center frosted glass door & sign on the left inner wall (`+X`), and centered the Auditorium notice board cleanly between columns (`src/academicExterior.js`).
   - Aligned the projecting covered passage canopy flush with the `+X` corner (`xMax - canopyW / 2`), harmonized coral-rose ground plaster and weathered light galvanized corrugated steel roofs, added pink corner pilasters to the 3rd-floor open gallery, and replaced opaque black mesh backing on the canopy and 2nd-floor end bay with a semi-transparent diamond wire-mesh `CanvasTexture` over pale cream recessed interior sliding-window walls (`src/academicExterior.js`).
