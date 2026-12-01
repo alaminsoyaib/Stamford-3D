@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { createLayoutRegistry, rounded } from './campusLayout.js';
-import { academicWingBounds, rearLinkBounds, worldOutline } from './campusFootprints.js';
-import { batchStaticMeshes, box, canvasTexture, cylinder, groupAt, part, rod, seededRandom, unitPlane } from './sceneKit.js';
+import { academicWingBounds } from './campusFootprints.js';
+import { box, canvasTexture, cylinder, groupAt, part, rod, seededRandom, unitPlane } from './sceneKit.js';
 
 const radians = THREE.MathUtils.degToRad;
 const crownGeometry = new THREE.IcosahedronGeometry(1, 1);
@@ -12,12 +11,8 @@ const signMaterials = new Map();
 const facadeClearance = 0.15;
 const roofCopingOverhang = 0.09;
 const roofTrimOverhang = 0.2;
-export const maxBuildingFloors = 24;
-export const maxBuildingSpan = 150;
 export const academicStoryHeight = 3.15;
 export const officialStoryHeight = 3.3;
-const addedDoorWidth = 1.42;
-const addedDoorSpan = addedDoorWidth + 0.34;
 
 export function standard(color, settings = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.86, ...settings });
@@ -138,13 +133,12 @@ export function sign(parent, { title, subtitle = '', position, width, height, ya
   return mesh;
 }
 
-function isDescendantOf(parent, child) {
-  let cur = child;
-  while (cur) {
-    if (cur === parent) return true;
-    cur = cur.parent;
-  }
-  return false;
+// DEMO Campus map coordinates
+// The map uses metres and degrees. Three.js uses radians for the Y rotation.
+export function campusGroup(parent, name, { x, y = 0, z, yaw = 0, scale }) {
+  const root = groupAt(parent, name, [x, y, z], radians(yaw));
+  if (scale) root.scale.fromArray(scale);
+  return root;
 }
 
 export function addLocalCollider(colliders, group, x, z, width, depth, oriented = true, top, bottom = 0) {
@@ -158,32 +152,6 @@ export function addLocalCollider(colliders, group, x, z, width, depth, oriented 
   };
   colliders.push(record);
   return record;
-}
-
-export function updateCollidersForGroup(colliders, group) {
-  group.updateWorldMatrix(true, true);
-  for (const c of colliders) {
-    if (c.group && c.local && (c.group === group || isDescendantOf(group, c.group))) {
-      c.group.updateWorldMatrix(true, false);
-      const lower = new THREE.Vector3(c.local.x - c.local.width / 2, 0, c.local.z - c.local.depth / 2);
-      const upper = new THREE.Vector3(c.local.x + c.local.width / 2, 0, c.local.z + c.local.depth / 2);
-      const bounds = new THREE.Box3(lower, upper).applyMatrix4(c.group.matrixWorld);
-      c.minX = bounds.min.x;
-      c.maxX = bounds.max.x;
-      c.minZ = bounds.min.z;
-      c.maxZ = bounds.max.z;
-    }
-  }
-}
-
-function removeColliders(colliders, group) {
-  for (let index = colliders.length - 1; index >= 0; index--) {
-    if (isDescendantOf(group, colliders[index].group)) colliders.splice(index, 1);
-  }
-}
-
-function disposeInstances(root) {
-  root.traverse((object) => { if (object.isInstancedMesh) object.dispose(); });
 }
 
 function fitGroundFixtures(fixtures, width) {
@@ -202,18 +170,6 @@ function facadeFixtures({ doors = [], windows = [] }) {
     ...doors.map((door) => ({ x: door.x, anchor: door.x, door, span: Math.max((door.width || 1.45) + 0.34, door.signWidth || 0) })),
     ...windows.map((window) => ({ x: window.x, anchor: window.x, window, span: window.width + (window.counter ? 0.4 : 0.24) }))
   ].sort((a, b) => a.x - b.x);
-}
-
-function fixtureRoom(fixtures) {
-  return fixtures.reduce((total, fixture) => total + fixture.span + facadeClearance, facadeClearance);
-}
-
-export function wayfinding(parent, materials, { x, z, title, subtitle, yaw = 0, width = 2.35 }) {
-  const root = groupAt(parent, `Direction sign · ${title}`, [x, 0, z], yaw);
-  for (const side of [-1, 1]) box(root, materials.steel, [0.07, 1.76, 0.09], [side * width * 0.38, 0.88, 0]);
-  box(root, materials.blue, [width, 0.57, 0.12], [0, 1.77, 0]);
-  sign(root, { title, subtitle, position: [0, 1.77, 0.064], width, height: 0.57 });
-  return root;
 }
 
 function makePalmFrond() {
@@ -240,17 +196,6 @@ function makePalmFrond() {
 export function createCampusKit(map) {
   const p = map.palette;
   const colliders = [];
-  const layout = createLayoutRegistry(map);
-  const { add } = layout;
-  const buildingModels = new Map();
-  const parked = new Map();
-  const prop = (parent, kind, name, x, z, yaw = 0, options) =>
-    add(`${kind}:${x}:${z}`, groupAt(parent, name, [x, 0, z], yaw), undefined, options);
-  const direction = (parent, settings) => {
-    const root = add(`sign:${settings.x}:${settings.z}`, wayfinding(parent, materials, settings));
-    addLocalCollider(colliders, root, 0, 0, settings.width ?? 2.35, 0.24, true, 2.08, 0);
-    return root;
-  };
   const foliage = ['#45663b', '#66834a', '#7d9654', '#547943'].map((color) =>
     standard(color, { side: THREE.DoubleSide }));
   const windowMaterials = [];
@@ -291,10 +236,6 @@ export function createCampusKit(map) {
     field: standard(p.fieldGreen, { map: patternTexture('field') }),
     paving: new THREE.MeshPhysicalMaterial({
       color: '#b8ab96', roughness: 0.94, map: patternTexture('paving'),
-      clearcoat: 0.03, clearcoatRoughness: 0.34, specularIntensity: 0.4
-    }),
-    lane: new THREE.MeshPhysicalMaterial({
-      color: '#8d897e', roughness: 0.94, map: patternTexture('lane'),
       clearcoat: 0.03, clearcoatRoughness: 0.34, specularIntensity: 0.4
     }),
     deck: new THREE.MeshPhysicalMaterial({
@@ -356,82 +297,28 @@ export function createCampusKit(map) {
     }
   }
 
+  // DEMO Building models
+  // Each building is a group. Its doors, walls and roof use coordinates relative to that group.
   function building(parent, id, style, options = {}, section = null) {
-    if (!section) buildingModels.set(id, { style, options });
     const spec = section?.spec ?? map.buildings[id];
-    if (!spec) return null;
     const { wall: defaultWall, trim: defaultTrim, story: defaultStory, recess = 0, bands = false } = themes[style];
     const wall = options.wall ?? defaultWall;
     const trim = section?.trim ?? defaultTrim;
     const story = section?.story ?? options.story ?? defaultStory;
-    const root = groupAt(parent, spec.label, [spec.x, 0, spec.z], radians(spec.yaw));
+    const root = campusGroup(parent, spec.label, spec);
     const fixtures = facadeFixtures(options);
     const originalWidth = spec.facadeWidth ?? spec.width;
-    const model = { story, resize, wallSurfaces: section?.wallSurfaces ?? [] };
-    if (section) {
-      buildShell(spec.width, spec.depth, spec.floors, section.extraDoors);
-      return root;
+
+    buildShell(spec.width, spec.depth, spec.floors);
+    if (options.academicWing) {
+      building(root, id, 'academic', options.academicWing, { spec: academicWingBounds(spec), story, trim });
     }
-    add(id, root, spec);
-    const legacyScale = root.scale.clone();
-    root.scale.setScalar(1);
-    const entry = layout.objects.get(id);
-    entry.building = model;
-    const wingFixtures = options.academicWing ? facadeFixtures(options.academicWing) : [];
-    let initialFloors = (Number.isFinite(spec.floors) ? spec.floors : 1) * legacyScale.y;
-    if (options.rearFloorSetback && !(Number.isFinite(spec.rearFloorSetback)
-      && spec.rearFloorSetback > 0 && spec.rearFloorSetback < 1)) {
-      spec.rearFloorSetback = options.rearFloorSetback;
-      // Add the rear third floor to older two-storey Official Building plans.
-      if (Math.round(initialFloors) === 2) initialFloors = 3;
-    }
-    delete spec.scale;
-    resize(spec.width * legacyScale.x, spec.depth * legacyScale.z, initialFloors);
     return root;
 
-    function resize(requestedWidth, requestedDepth, requestedFloors, rebuildDoors = false) {
-      const extraDoors = Object.entries(map.elements ?? {}).filter(([doorId, element]) => element.type === 'door'
-        && element.building === id && !parked.has(doorId));
-      const doorRoom = (side) => extraDoors.filter(([, door]) => door.wall === side).length * (addedDoorSpan + facadeClearance);
-      let minWidth = Math.max(2.6, options.minWidth ?? 0, fixtureRoom(fixtures),
-        fixtureRoom(fixtures.filter(({ door }) => door)) + doorRoom('front'), doorRoom('back') + facadeClearance);
-      let minDepth = Math.max(2.6, recess + 1.1, recess + Math.max(doorRoom('right'), doorRoom('left')) + facadeClearance);
-      const wing = options.academicWing && spec.academicWing;
-      if (wing) {
-        const wingRecess = themes.academic.recess;
-        const wingWidth = Math.max(fixtureRoom(wingFixtures),
-          fixtureRoom(wingFixtures.filter(({ door }) => door)) + doorRoom('academic-front'), doorRoom('academic-back') + facadeClearance);
-        const wingDepth = Math.max(2.6, wingRecess + Math.max(doorRoom('academic-left'), doorRoom('academic-right')) + facadeClearance);
-        minWidth = Math.max(minWidth, wingDepth / wing.depthRatio);
-        minDepth = Math.max(minDepth, wingWidth / wing.widthRatio);
-      }
-      const width = THREE.MathUtils.clamp(requestedWidth, minWidth, maxBuildingSpan);
-      const depth = THREE.MathUtils.clamp(requestedDepth, minDepth, maxBuildingSpan);
-      const floors = THREE.MathUtils.clamp(Math.round(requestedFloors), 1, maxBuildingFloors);
-      const shape = [width, depth, floors].map((value) => Number(value.toFixed(4)));
-      if (!rebuildDoors && model.shape?.every((value, index) => value === shape[index])) return false;
-      model.shape = shape;
-      if (shape[0] !== originalWidth) spec.facadeWidth = originalWidth;
-      else delete spec.facadeWidth;
-      [spec.width, spec.depth, spec.floors] = shape;
-      disposeInstances(root);
-      removeColliders(colliders, root);
-      root.clear();
-      model.wallSurfaces.length = 0;
-      buildShell(spec.width, spec.depth, floors, extraDoors);
-      if (wing) {
-        building(root, id, 'academic', options.academicWing, {
-          spec: academicWingBounds(spec), wallSurfaces: model.wallSurfaces, extraDoors, story, trim
-        });
-      }
-      batchStaticMeshes(root);
-      return true;
-    }
-
-    function buildShell(width, depth, floors, extraDoors) {
+    function buildShell(width, depth, floors) {
       const endWidth = options.upperFloorStory && spec.upperEndWidthRatio > 0 && spec.upperEndWidthRatio <= 1
         ? width * spec.upperEndWidthRatio : 0;
-      const setback = options.rearFloorSetback ? depth * spec.rearFloorSetback : 0;
+      const setback = depth * (spec.rearFloorSetback ?? 0);
       const partialUpperFloor = (setback || endWidth) && floors > 1;
       const frontFloors = partialUpperFloor ? floors - 1 : floors;
       const height = story * frontFloors;
@@ -439,46 +326,7 @@ export function createCampusKit(map) {
       const facade = depth / 2;
       const face = facade - recess;
       const groundFixtures = fitGroundFixtures(fixtures.map((fixture) => ({ ...fixture, x: fixture.x * width / originalWidth })), width);
-      const walls = [
-        { id: 'front', span: width, angle: 0, x: 0, z: face },
-        { id: 'right', span: depth - recess, angle: Math.PI / 2, x: width / 2, z: -recess / 2 },
-        { id: 'back', span: width, angle: Math.PI, x: 0, z: -depth / 2 },
-        { id: 'left', span: depth - recess, angle: -Math.PI / 2, x: -width / 2, z: -recess / 2 }
-      ];
-      const frontDoors = [];
-      for (const surface of walls) {
-        const wallId = section ? `academic-${surface.id}` : surface.id;
-        if (section) {
-          const [[x, z]] = worldOutline([[surface.x, surface.z]], spec);
-          model.wallSurfaces.push({ ...surface, id: wallId, x, z, angle: surface.angle + radians(spec.yaw) });
-        } else model.wallSurfaces.push(surface);
-        const placed = extraDoors.filter(([, door]) => door.wall === wallId);
-        const fixturesOnWall = surface.id === 'front' ? groundFixtures.filter(({ door }) => door) : [];
-        if (!placed.length) {
-          if (surface.id === 'front') frontDoors.push(...fixturesOnWall);
-          continue;
-        }
-        for (const [doorId, spec] of placed) {
-          fixturesOnWall.push({ x: spec.offset * surface.span / 2, span: addedDoorSpan, doorId, spec });
-        }
-        fixturesOnWall.sort((a, b) => a.x - b.x);
-        for (const fixture of fitGroundFixtures(fixturesOnWall, surface.span)) {
-          if (surface.id === 'front') frontDoors.push(fixture);
-          if (!fixture.doorId) continue;
-          const alongX = Math.cos(surface.angle);
-          const alongZ = -Math.sin(surface.angle);
-          const door = groupAt(root, 'Exterior door', [surface.x + fixture.x * alongX, 0, surface.z + fixture.x * alongZ], surface.angle);
-          door.userData.layoutId = fixture.doorId;
-          entrance(door, { x: 0, width: addedDoorWidth, glass: true }, 0, trim);
-          const doorEntry = layout.objects.get(fixture.doorId) ?? {
-            id: fixture.doorId, label: fixture.spec.label, bounds: new THREE.Box3(), spec: fixture.spec, buildingId: id
-          };
-          doorEntry.root = door;
-          doorEntry.offset = fixture.x;
-          doorEntry.wallSpan = surface.span;
-          layout.objects.set(fixture.doorId, doorEntry);
-        }
-      }
+      const frontDoors = groundFixtures.filter(({ door }) => door);
       if (options.groundExterior) options.groundExterior({ root, width, depth, story, facade, recess, section, endWidth, lowerDepth });
       else {
         box(root, wall, [width, story, depth - recess], [0, story / 2, -recess / 2]);
@@ -540,16 +388,6 @@ export function createCampusKit(map) {
         addLocalCollider(colliders, root, x, z, upperWidth, upperDepth, true, upperHeight + 0.56, endWidth ? story : height);
       }
 
-      const link = rearLinkBounds(spec);
-      if (link) {
-        const { x, z, width: linkWidth, depth: linkDepth } = link;
-        const fullHeight = story * floors;
-        const connector = groupAt(root, 'Academic Building connection', [x, 0, z]);
-        box(connector, wall, [linkWidth, fullHeight, linkDepth], [0, fullHeight / 2, 0]);
-        flatRoof(connector, linkWidth, linkDepth, fullHeight);
-        upperWindows(connector, linkWidth, linkDepth, 1, floors);
-        addLocalCollider(colliders, connector, 0, 0, linkWidth, linkDepth, true, fullHeight + 0.535, 0);
-      }
       if (recess) {
         const columns = Math.ceil(width / 4);
         const count = section ? columns : columns + 1;
@@ -642,6 +480,8 @@ export function createCampusKit(map) {
       return height + 0.535;
     }
 
+    // DEMO Windows and columns
+    // Each elevation has its own local axes so the same window grid works on all four walls.
     function upperWindows(parent, width, depth, firstLevel, floors, { storey = story, blankSide } = {}) {
       const facade = depth / 2;
       for (const [name, sideWidth, offset, angle] of [
@@ -670,11 +510,14 @@ export function createCampusKit(map) {
     }
   }
 
-  function tree(parent, x, z, scale = 1, type = 'shade', seed = 1, id = `tree:${x}:${z}`) {
+  // DEMO Tree geometry
+  // A fixed seed gives the branches and leaves the same sizes and angles on every load.
+  function tree(parent, { x, y = 0, z, yaw }, scale, type, seed) {
     const rng = seededRandom(seed);
-    const root = groupAt(parent, `${type[0].toUpperCase()}${type.slice(1)} tree`, [x, 0, z], rng() * Math.PI * 2);
+    const randomYaw = rng() * Math.PI * 2;
+    const root = groupAt(parent, `${type[0].toUpperCase()}${type.slice(1)} tree`, [x, y, z],
+      yaw === undefined ? randomYaw : radians(yaw));
     root.scale.setScalar(scale);
-    if (id !== null) add(id, root, undefined, { label: map.elements?.[id]?.label ?? root.name });
     if (type === 'palm') {
       const height = 6.15;
       for (let index = 0; index < 9; index++) {
@@ -731,13 +574,10 @@ export function createCampusKit(map) {
         }
       }
     }
-    const trunkWidth = type === 'banyan' ? 1.65 : 0.48;
-    if (id !== null) addLocalCollider(colliders, root, 0, 0, trunkWidth, trunkWidth);
     return root;
   }
 
-  function shrub(parent, x, z, size, seed, editable = true) {
-    const root = editable ? prop(parent, 'shrub', 'Garden shrub', x, z) : parent;
+  function shrub(root, size, seed) {
     const rng = seededRandom(seed);
     for (let index = 0; index < 5; index++) {
       const radius = size * (0.41 + rng() * 0.23);
@@ -747,8 +587,8 @@ export function createCampusKit(map) {
     }
   }
 
-  function flowerBed(parent, x, z, radius, seed, count = 28) {
-    const root = prop(parent, 'flowers', 'Flower bed', x, z);
+  function flowerBed(parent, { x, z }, radius, seed, count) {
+    const root = groupAt(parent, 'Flower bed', [x, 0, z]);
     const soil = cylinder(root, materials.soil, radius, 0.08, [0, 0.045, 0]);
     soil.scale.z *= 0.63;
     const rng = seededRandom(seed);
@@ -770,287 +610,13 @@ export function createCampusKit(map) {
   }
 
   function planter(parent, x, z, size, seed) {
-    const root = prop(parent, 'planter', 'Potted plant', x, z);
+    const root = groupAt(parent, 'Potted plant', [x, 0, z]);
     const pot = part(root, potGeometry, materials.terracotta, [0, size * 0.33, 0], [size, size * 0.66, size]);
     pot.receiveShadow = true;
     const plant = groupAt(root, 'Potted foliage', [0, size * 0.52, 0]);
-    shrub(plant, 0, 0, size * 1.5, seed, false);
+    shrub(plant, size * 1.5, seed);
     addLocalCollider(colliders, root, 0, 0, size * 2, size * 2, true, size * 1.5, 0);
   }
 
-  function bench(parent, x, z, yaw = 0) {
-    const root = prop(parent, 'bench', 'Garden bench', x, z, yaw);
-    for (const px of [-0.67, 0.67]) {
-      box(root, materials.steel, [0.11, 0.44, 0.43], [px, 0.22, 0]);
-      box(root, materials.steel, [0.11, 0.56, 0.105], [px, 0.68, -0.204]);
-    }
-    for (let index = 0; index < 4; index++) {
-      box(root, materials.wood, [1.83, 0.075, 0.087], [0, 0.45, -0.16 + index * 0.108]);
-    }
-    for (let index = 0; index < 3; index++) {
-      box(root, materials.wood, [1.83, 0.102, 0.07], [0, 0.6 + index * 0.13, -0.218]);
-    }
-    addLocalCollider(colliders, root, 0, 0, 1.82, 0.48, true, 0.95, 0);
-  }
-
-  function buildAdded(parent) {
-    for (const [id, spec] of Object.entries(map.buildings)) {
-      if (spec.type !== 'building') continue;
-      const model = buildingModels.get(spec.template);
-      building(parent, id, model?.style ?? 'utility', model?.options);
-    }
-    for (const [id, spec] of Object.entries(map.elements ?? {})) {
-      if (spec.type === 'tree') {
-        const root = tree(parent, spec.x, spec.z, 1, 'shade', spec.seed, id);
-        batchStaticMeshes(root);
-      }
-    }
-    for (const [id, spec] of Object.entries(map.elements ?? {})) {
-      if (spec.type === 'copy') copyProp(parent, id, spec);
-    }
-  }
-
-  function nextNumber(records, type) {
-    let number = 1;
-    while (Object.hasOwn(records, `added-${type}-${number}`)) number++;
-    return number;
-  }
-
-  function place(parent, type, position, mount) {
-    const records = type === 'building' ? map.buildings : (map.elements ??= {});
-    const number = nextNumber(records, type);
-    const id = `added-${type}-${number}`;
-    if (type === 'door') {
-      const { entry, wall, offset } = mount;
-      const host = entry.spec;
-      if (!fitsDoor(mount)) return null;
-      records[id] = { type, label: `Door ${number} · ${entry.label}`, building: entry.id, wall: wall.id, offset };
-      entry.building.resize(host.width, host.depth, host.floors, true);
-    } else {
-      const label = type === 'building' ? `Building ${number}` : `Tree ${number}`;
-      const spec = { type, label, x: position.x, z: position.z, yaw: 0 };
-      records[id] = spec;
-      if (type === 'building') {
-        Object.assign(spec, { width: 10, depth: 8, floors: 2 });
-        building(parent, id, 'utility');
-      } else {
-        spec.seed = 5303 + number * 859;
-        batchStaticMeshes(tree(parent, spec.x, spec.z, 1, 'shade', spec.seed, id));
-      }
-    }
-    return layout.objects.get(id);
-  }
-
-  function copyProp(parent, id, spec, template = layout.objects.get(spec.template)) {
-    if (!template) return null;
-    const root = template.root.clone();
-    root.name = spec.label;
-    root.scale.copy(template.baseScale);
-    root.position.y = template.root.position.y;
-    (template.root.parent ?? parent).add(root);
-    const { surface, elevation } = template;
-    add(id, root, spec, { surface, elevation });
-    function mapClonedGroup(sourceGroup) {
-      if (sourceGroup === template.root) return root;
-      const path = [];
-      let cur = sourceGroup;
-      while (cur && cur !== template.root) {
-        const parentNode = cur.parent;
-        if (!parentNode) return null;
-        path.push(parentNode.children.indexOf(cur));
-        cur = parentNode;
-      }
-      if (cur !== template.root) return null;
-      let target = root;
-      for (let i = path.length - 1; i >= 0; i--) {
-        target = target?.children[path[i]];
-        if (!target) return null;
-      }
-      return target;
-    }
-    for (const record of colliders.slice()) {
-      if (isDescendantOf(template.root, record.group)) {
-        const clonedGroup = mapClonedGroup(record.group);
-        if (!clonedGroup) continue;
-        const { x, z, width, depth, top, bottom } = record.local;
-        addLocalCollider(colliders, clonedGroup, x, z, width, depth, record.oriented, top, bottom);
-      }
-    }
-    return layout.objects.get(id);
-  }
-
-  function canDuplicate(entry) {
-    return Boolean(entry && !entry.buildingId && !['pool', 'pool-portal', 'entry-gate'].includes(entry.id)
-      && !entry.id.startsWith('wall:'));
-  }
-
-  function duplicate(parent, entry, position) {
-    if (!canDuplicate(entry)) return null;
-    const baseLabel = entry.spec?.copyLabel ?? entry.label;
-    const label = `${baseLabel} copy`;
-    const pose = { x: position.x, z: position.z, yaw: rounded(THREE.MathUtils.radToDeg(entry.root.rotation.y)) };
-    if (entry.spec?.type === 'tree') {
-      const records = map.elements;
-      const id = `added-tree-${nextNumber(records, 'tree')}`;
-      const spec = { ...structuredClone(entry.spec), ...pose, label, copyLabel: baseLabel };
-      records[id] = spec;
-      batchStaticMeshes(tree(parent, spec.x, spec.z, 1, 'shade', spec.seed, id));
-      return layout.objects.get(id);
-    }
-    if (!entry.building) {
-      const records = map.elements ??= {};
-      const template = entry.spec?.template ?? entry.id;
-      const id = `added-copy-${nextNumber(records, 'copy')}`;
-      const spec = {
-        type: 'copy', template, label, copyLabel: baseLabel, ...pose,
-        scale: entry.root.scale.toArray().map((value, index) => rounded(value / entry.baseScale.getComponent(index)))
-      };
-      const result = copyProp(parent, id, spec, entry);
-      if (result) records[id] = spec;
-      return result;
-    }
-
-    const records = map.buildings;
-    const id = `added-building-${nextNumber(records, 'building')}`;
-    const template = entry.spec.template ?? (entry.spec.type !== 'building' ? entry.id : undefined);
-    const model = buildingModels.get(template) ?? buildingModels.get(entry.id);
-    records[id] = { ...structuredClone(entry.spec), ...pose, type: 'building', template, label, copyLabel: baseLabel };
-    const elements = map.elements ??= {};
-    for (const door of layout.objects.values()) {
-      if (door.buildingId !== entry.id) continue;
-      const number = nextNumber(elements, 'door');
-      elements[`added-door-${number}`] = {
-        ...structuredClone(door.spec), label: `Door ${number} · ${label}`, building: id
-      };
-    }
-    building(parent, id, model.style, model.options);
-    return layout.objects.get(id);
-  }
-
-  function moveDoor(entry, offsetMetres) {
-    entry.spec.offset = THREE.MathUtils.clamp(offsetMetres * 2 / entry.wallSpan, -1, 1);
-    rebuildDoors(entry.buildingId);
-  }
-
-  function fitsDoor({ entry, wall }) {
-    const count = [...layout.objects.values()].filter((item) => item.buildingId === entry.id && item.spec.wall === wall.id).length;
-    return (count + 1) * (addedDoorSpan + facadeClearance) + facadeClearance <= wall.span;
-  }
-
-  function mountDoor(entry, target) {
-    entry.spec.wall = target.wall.id;
-    entry.spec.offset = target.offset;
-    rebuildDoors(entry.buildingId);
-  }
-
-  function rebuildDoors(buildingId) {
-    const host = layout.objects.get(buildingId);
-    const { width, depth, floors } = host.spec;
-    host.building.resize(width, depth, floors, true);
-  }
-
-  function canRestore(record) {
-    const host = layout.objects.get(record.entry.buildingId);
-    return !record.entry.buildingId || Boolean(host?.building);
-  }
-
-  function removeFromDeck(record) {
-    if (!record || record.entry.id === 'pool') return false;
-    record.setState('removed');
-    return true;
-  }
-
-  function setHiddenRecord(key, id, hidden) {
-    if (hidden) {
-      const list = map[key] ??= [];
-      if (!list.includes(id)) list.push(id);
-    } else if (map[key]) {
-      map[key] = map[key].filter((value) => value !== id);
-      if (!map[key].length) delete map[key];
-    }
-  }
-
-  function takeOffMap(entry, state = 'deck') {
-    if (!entry || entry.id === 'pool-portal') return null;
-    const detached = [];
-    const items = [];
-    for (const item of layout.objects.values()) {
-      if (item === entry || item.buildingId === entry.id || (entry.id === 'pool' && item.id === 'pool-portal')) {
-        items.push(item);
-      }
-    }
-    for (const item of items) layout.objects.delete(item.id);
-    const roots = entry.id === 'pool' ? items : [entry];
-    for (const item of roots) {
-      const parent = item.root.parent;
-      const obstacles = colliders.filter(({ group }) => isDescendantOf(item.root, group));
-      removeColliders(colliders, item.root);
-      item.root.removeFromParent();
-      disposeInstances(item.root);
-      detached.push({ item, parent, obstacles });
-    }
-    const dynamic = items.flatMap((item) => {
-      if (item.spec?.type === 'building') return [[item, map.buildings]];
-      if (['tree', 'door', 'copy'].includes(item.spec?.type)) return [[item, map.elements]];
-      return [];
-    });
-
-    let currentState;
-    const record = { entry, items, setState, restore };
-    function setState(next) {
-      const discard = next === 'removed' || next === 'discarded';
-      for (const [item, records] of dynamic) {
-        if (discard) delete records[item.id];
-        else records[item.id] = item.spec;
-      }
-      currentState = next;
-      setHiddenRecord('deck', entry.id, next === 'deck');
-      setHiddenRecord('removedObjects', entry.id, next === 'removed' && !dynamic.some(([item]) => item === entry));
-      if (next === 'deck') parked.set(entry.id, record);
-      else parked.delete(entry.id);
-    }
-
-    function restore() {
-      if (!currentState) return;
-      setState(null);
-      for (const item of items) layout.objects.set(item.id, item);
-      for (const { item, parent, obstacles } of detached) {
-        parent.add(item.root);
-        colliders.push(...obstacles);
-        updateCollidersForGroup(colliders, item.root);
-      }
-      if (entry.buildingId && layout.objects.has(entry.buildingId)) {
-        rebuildDoors(entry.buildingId);
-      }
-    }
-    setState(state);
-    if (entry.buildingId) rebuildDoors(entry.buildingId);
-    return record;
-  }
-
-  function applyVisibility() {
-    const deck = new Set(map.deck);
-    for (const id of [...(map.removedObjects ?? [])]) {
-      const entry = layout.objects.get(id);
-      if (entry?.buildingId) takeOffMap(entry, 'removed');
-    }
-    for (const id of deck) {
-      const entry = layout.objects.get(id);
-      if (entry?.buildingId) takeOffMap(entry);
-    }
-    for (const id of deck) {
-      const entry = layout.objects.get(id);
-      if (entry) takeOffMap(entry);
-    }
-    for (const id of [...(map.removedObjects ?? [])]) {
-      takeOffMap(layout.objects.get(id), 'removed');
-    }
-  }
-
-  return {
-    map, materials, colliders, foliage, windowMaterials, building, windowAt, tree, shrub, flowerBed, planter, bench,
-    direction, prop, layout, parked, buildAdded, place, canDuplicate, duplicate, moveDoor, fitsDoor, mountDoor, rebuildDoors,
-    takeOffMap, applyVisibility, canRestore, removeFromDeck,
-    refreshColliders: (root) => updateCollidersForGroup(colliders, root)
-  };
+  return { map, materials, colliders, foliage, windowMaterials, building, windowAt, tree, flowerBed, planter };
 }

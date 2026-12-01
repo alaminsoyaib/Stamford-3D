@@ -1,3 +1,5 @@
+// DEMO Drone sound
+// Camera movement changes the pitch and pan. A low-pass filter muffles the sound underwater.
 const rotorRecording = new URL('../assets/drone-rotors.wav', import.meta.url);
 const fallbackFrequency = 180;
 

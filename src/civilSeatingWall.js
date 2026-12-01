@@ -145,6 +145,7 @@ function scaledTileMaterial(baseMat, repeatX) {
   return mat;
 }
 
+// DEMO Civil Building courtyard seats
 export function buildCivilSeatingWall(kit, { root, width, facade }) {
   if (width < 6) return null;
   const mat = getMaterials();

@@ -59,6 +59,7 @@ function scuffedPaint() {
   });
 }
 
+// DEMO Varsity bus
 export function buildCampusBus(parent, { x, z, yaw = 0, width = 2.89, depth = 8.5, label = 'Varsity Bus' }, colliders) {
   const root = groupAt(parent, label, [x, 0, z], THREE.MathUtils.degToRad(yaw));
   const bodyWidth = width - 0.32;

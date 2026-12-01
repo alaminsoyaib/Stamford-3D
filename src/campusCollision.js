@@ -80,6 +80,8 @@ export function blockedAt(x, z, y, colliders, bounds, getRawTop, radius = PLAYER
   return false;
 }
 
+// DEMO Campus roof and overhang collision
+// Landing and climbing use the upper and lower faces of the same obstacle boxes.
 export function resolveVerticalMove(x, z, currentY, desiredY, colliders, bounds, getRawTop, radius = PLAYER_RADIUS) {
   let nextY = desiredY;
   if (nextY < currentY) {
@@ -127,6 +129,8 @@ function segmentsCross(ax, az, bx, bz, cx, cz, dx, dz) {
     && ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
 }
 
+// DEMO Campus wall collision
+// Split a long move into short steps and push the drone out of any wall it touches.
 export function resolveHorizontalMove(position, dx, dz, colliders, bounds, getRawTop, radius = PLAYER_RADIUS, constrainXZ = null) {
   const activeObs = activeCollidersAtY(position.y, colliders, getRawTop, radius);
   const hasWallsArray = Array.isArray(bounds.walls);

@@ -1,6 +1,8 @@
 export const OCEAN_DRONE_RADIUS = 0.45;
 export const SEAFLOOR_Y = -121.55;
 
+// DEMO Seafloor height
+// The same height function shapes the seabed and sets the drone's lower limit.
 export function seafloorHeightAt(x, z) {
   const localY = -z;
   const elevation = Math.sin(x * 0.19) * Math.cos(localY * 0.24) + 0.34 * Math.sin((x + localY) * 0.53);
@@ -240,57 +242,10 @@ function projectOutOfOrientedEllipsoid(pos, c, ax, ay, az, maxR, forceHorizontal
   return true;
 }
 
-export function insideOceanCollider(px, py, pz, colliders) {
-  for (let i = 0; i < colliders.length; i++) {
-    const evalResult = ellipsoidEval(px, py, pz, colliders[i]);
-    if (evalResult && evalResult.q < 1 - 1e-4) return true;
-  }
-  return false;
-}
-
-export function insideAnyObstacle(px, py, pz, obstacles, margin = 0, marginY = margin) {
-  for (let i = 0; i < obstacles.length; i++) {
-    const o = obstacles[i];
-    const ax = o.sx + margin;
-    const ay = o.sy + marginY;
-    const az = o.sz + margin;
-    const maxR = Math.max(ax, ay, az);
-    const dx = px - o.x;
-    const dy = py - o.y;
-    const dz = pz - o.z;
-    if (Math.abs(dx) >= maxR || Math.abs(dy) >= maxR || Math.abs(dz) >= maxR) continue;
-    const lx = o.r00 * dx + o.r10 * dy + o.r20 * dz;
-    const ly = o.r01 * dx + o.r11 * dy + o.r21 * dz;
-    const lz = o.r02 * dx + o.r12 * dy + o.r22 * dz;
-    const nx = lx / ax;
-    const ny = ly / ay;
-    const nz = lz / az;
-    if (nx * nx + ny * ny + nz * nz < 1 - 1e-4) return true;
-  }
-  return false;
-}
-
-export function minNormalizedObstacleDistance(px, py, pz, obstacles, margin = 0, marginY = margin) {
-  let minDist = Infinity;
-  for (let i = 0; i < obstacles.length; i++) {
-    const o = obstacles[i];
-    const ax = o.sx + margin;
-    const ay = o.sy + marginY;
-    const az = o.sz + margin;
-    const dx = px - o.x;
-    const dy = py - o.y;
-    const dz = pz - o.z;
-    const lx = o.r00 * dx + o.r10 * dy + o.r20 * dz;
-    const ly = o.r01 * dx + o.r11 * dy + o.r21 * dz;
-    const lz = o.r02 * dx + o.r12 * dy + o.r22 * dz;
-    const n = Math.hypot(lx / ax, ly / ay, lz / az);
-    if (n < minDist) minDist = n;
-  }
-  return minDist;
-}
-
 const droneProbe = { x: 0, y: 0, z: 0 };
 
+// DEMO Underwater drone collision
+// Rocks use rotated ellipsoids so a tilted column blocks the drone along its actual shape.
 export function resolveOceanMove(position, dx, dy, dz, colliders, {
   limit = 55,
   maxDepth = 120,
@@ -424,6 +379,7 @@ export function resolveCreatureObstacles(pos, obstacles, margin = 0, {
 // Combines lookahead tangential steering (preserving side continuity around rock columns so creatures
 // curve naturally without snapping through pillars) with substepped hard depenetration so no creature
 // can ever penetrate a rock, coral, vent, seafloor, or water surface.
+// DEMO Fish and rock avoidance
 export function stepCreatureAroundObstacles(pos, target, obstacles, state, {
   margin = 1.0,
   marginY = margin,

@@ -1,11 +1,10 @@
 import * as THREE from 'three';
-import { addLocalCollider } from './buildingFactory.js';
-import { surveyTreeId } from './campusFootprints.js';
+import { addLocalCollider, campusGroup } from './buildingFactory.js';
 import { buildGatePlatform } from './gatePlatform.js';
 import { buildGatePlantingBed } from './gatePlantingBed.js';
 import { createGateRoomModels } from './gateRooms.js';
 import { buildMainGate } from './mainGate.js';
-import { batchStaticMeshes, box, cylinder, groupAt } from './sceneKit.js';
+import { box, cylinder, groupAt } from './sceneKit.js';
 
 function buildSurveyCurb(lawn, rim, height, materials) {
   // Keep the outside face on the survey trace. Join the inside corners with mitres.
@@ -49,14 +48,13 @@ function buildSurveyCurb(lawn, rim, height, materials) {
   }
 }
 
+// DEMO Gate and front garden
 export function buildGateGarden(scene, kit) {
   const { map, materials: m, colliders } = kit;
   const zone = groupAt(scene, 'Zone A · Gate and Front Garden', [0, 0, 0]);
-  const gate = buildMainGate(zone, kit);
-  kit.layout.add('entry-gate', gate);
-  kit.refreshColliders(gate);
-  buildGatePlatform(zone, kit, gate);
-  buildGatePlantingBed(zone, kit, gate);
+  buildMainGate(zone, kit);
+  buildGatePlatform(zone, kit);
+  buildGatePlantingBed(zone, kit);
 
   const rooms = createGateRoomModels(kit);
   kit.building(zone, 'guard', 'guard', rooms.guard);
@@ -64,12 +62,8 @@ export function buildGateGarden(scene, kit) {
   kit.planter(zone, -4.0, 19.6, 0.37, 91);
 
   const garden = map.garden;
-  const lawn = groupAt(zone, 'Front garden lawn and curb', [garden.x, 0, garden.z]);
-  kit.layout.add('garden', lawn, garden, { surface: true });
-  const rim = garden.points ?? Array.from({ length: 64 }, (_, i) => {
-    const angle = i * Math.PI * 2 / 64;
-    return [Math.cos(angle) * garden.radiusX, Math.sin(angle) * garden.radiusZ];
-  });
+  const lawn = campusGroup(zone, 'Front garden lawn and curb', garden);
+  const rim = garden.points;
   const geometry = new THREE.ShapeGeometry(new THREE.Shape(rim.map(([x, z]) => new THREE.Vector2(x, -z))));
   const positions = geometry.attributes.position;
   for (let i = 0; i < positions.count; i++) {
@@ -82,37 +76,10 @@ export function buildGateGarden(scene, kit) {
   disk.receiveShadow = true;
   lawn.add(disk);
   const curbHeight = 16 * 0.0254; // IMG_3141.JPG measures from paving to the top of the curb.
-  if (garden.points) buildSurveyCurb(lawn, rim, curbHeight, m);
-  else for (const [index, [x, z]] of rim.entries()) {
-    const [nx, nz] = rim[(index + 1) % rim.length];
-    const curb = box(lawn, index % 2 ? m.white : m.black,
-      [Math.hypot(nx - x, nz - z) + 0.028, curbHeight, 0.28], [(x + nx) / 2, curbHeight / 2, (z + nz) / 2]);
-    curb.rotation.y = -Math.atan2(nz - z, nx - x);
-  }
-  if (!map.surveyTrees) {
-    kit.flowerBed(zone, 7.5, 16.7, 3.3, 400, 52);
-    kit.flowerBed(zone, 10.6, 21.1, 1.98, 525, 35);
-    kit.flowerBed(zone, 0.6, 18.4, 1.68, 536, 25);
-    for (const [px, pz, size, type] of [
-      [-8.3, 29.5, 1.03, 'palm'], [5.1, 26.7, 1.12, 'palm'],
-      [-2.4, 11.8, 0.91, 'palm'], [3.5, 13.5, 0.88, 'palm'], [11.75, 13.2, 1.05, 'palm'],
-      [15.1, 17.2, 0.77, 'shade'], [-19.2, 28.2, 1.27, 'shade'],
-      [14.5, 26.3, 1.13, 'palm'], [17.9, 26.1, 0.91, 'shade']
-    ]) kit.tree(zone, px, pz, size, type, Math.round(px * 113 + pz * 17));
-    for (const [px, pz] of [[-1, 15.3], [1.5, 21.5], [4.8, 22.3], [12.3, 20], [14.4, 14.4], [8.4, 11.1]]) {
-      kit.shrub(zone, px, pz, 0.84, px * 274 + pz * 63);
-    }
-    kit.bench(zone, 3.0, 21.16, Math.PI);
-    kit.bench(zone, 8.7, 12.8);
-    kit.bench(zone, 13.8, 19.9, -Math.PI / 2);
-  }
-  for (const [index, [tx, tz, radius, type = 'shade']] of (map.surveyTrees ?? []).entries()) {
-    const nominalRadius = type === 'banyan' ? 5.8 : 3.5;
-    kit.tree(zone, tx, tz, radius / nominalRadius, type, 2020 + index, surveyTreeId(index));
-  }
-  kit.direction(zone, { x: 3.2, z: 25.7, title: 'FRONT GARDEN', subtitle: 'CSE AHEAD  •  ADMISSION ↗', width: 2.9 });
+  buildSurveyCurb(lawn, rim, curbHeight, m);
+  kit.flowerBed(zone, garden.flowers, 3.3, 400, 52);
 
-  const barrier = kit.prop(zone, 'barrier', 'Raised driveway barrier', 1.8, 24.4);
+  const barrier = groupAt(zone, 'Raised driveway barrier', [1.8, 0, 24.4]);
   cylinder(barrier, m.black, 0.13, 0.87, [0, 0.435, 0]);
   addLocalCollider(colliders, barrier, 0, 0, 0.30, 0.30, true, 0.92, 0);
   const beam = groupAt(barrier, 'Striped barrier arm', [0, 0.83, 0]);
@@ -132,5 +99,4 @@ export function buildGateGarden(scene, kit) {
     addLocalCollider(colliders, barrier, segCenterX, 0, segWidth, 0.14, true,
       0.83 + s1 * beamSin + 0.06, 0.83 + s0 * beamSin - 0.06);
   }
-  batchStaticMeshes(zone);
 }

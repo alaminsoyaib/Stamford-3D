@@ -17,7 +17,7 @@
     }
   </script>
 </head>
-<body class="campus" data-active="false" data-ready="false">
+<body class="campus" data-active="false" data-ready="false" data-drone="true">
   <canvas id="world" aria-label="Interactive 3D campus" tabindex="-1"></canvas>
   <div class="vignette" aria-hidden="true"></div>
 
@@ -36,7 +36,7 @@
     <section class="briefing" aria-label="Campus introduction">
       <div class="hero-backdrop" aria-hidden="true"></div>
       <h1 class="hero-title">Stamford <span>Campus</span></h1>
-      <img class="hero-art" id="campus-hero" src="./assets/campus-cse-hero.webp" width="1400" height="840" alt="The campus CSE building, with its brick lattice façade and Stamford University sign" fetchpriority="high">
+      <img class="hero-art" src="./assets/campus-cse-hero.webp" width="1400" height="840" alt="The campus CSE building, with its brick lattice façade and Stamford University sign" fetchpriority="high">
       <p class="intro-copy">Explore the campus in 3D, from the front garden to the portal beneath the swimming pool.</p>
       <div class="briefing-controls">
         <div class="briefing-buttons">
@@ -53,13 +53,6 @@
       </div>
     </section>
 
-    <div class="camera-coordinates" role="group" aria-label="Camera coordinates in metres" hidden>
-      <span><b>X</b> <output id="coord-x" aria-live="off">—</output></span>
-      <span><b>Y</b> <output id="coord-y" aria-live="off">—</output></span>
-      <span><b>Z</b> <output id="coord-z" aria-live="off">—</output></span>
-      <span>m</span>
-    </div>
-
     <aside class="instrument campus-instrument" aria-label="Campus map" hidden>
       <div class="instrument-top"><span><i class="signal"></i> Campus map</span><span>↑ N</span></div>
       <svg id="minimap" class="minimap" role="img" aria-label="Campus map with your position and four stops"></svg>
@@ -74,10 +67,6 @@
         <button type="button" data-action="Digit4" disabled><kbd>4</kbd><span>Swimming pool</span></button>
       </div>
       <div class="scene-actions" role="group" aria-label="Campus actions">
-        <button type="button" class="scene-action" data-action="KeyE" disabled>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M3 8h14M8 8v9"/></svg>
-          Layout editor
-        </button>
         <button type="button" class="scene-action" data-action="KeyP" disabled>
           <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M7 10h6m-3-3 3 3-3 3"/></svg>
           Deep sea <kbd>P</kbd>
@@ -100,165 +89,10 @@
     </div>
     <button type="button" id="pause" class="pause-button" aria-label="Pause exploration">Ⅱ</button>
     <div class="notice" id="notice" role="status" hidden></div>
-
-    <section id="layout-editor" class="layout-editor" hidden aria-labelledby="editor-title">
-      <div class="editor-header">
-        <h2 id="editor-title">Campus layout</h2>
-        <button type="button" id="editor-close" class="editor-close">Done <kbd>E</kbd></button>
-      </div>
-      <div class="editor-view-tools">
-        <button type="button" id="editor-fit">Fit campus</button>
-        <button type="button" id="editor-tilt">Tilt view</button>
-        <button type="button" id="editor-land-toggle" aria-pressed="false">Land boundary</button>
-        <button type="button" id="editor-slice" aria-pressed="false" title="Slice perimeter wall (C)">Slice wall <kbd>C</kbd></button>
-      </div>
-      <label class="editor-grid-control">Snap to grid
-        <select id="editor-grid">
-          <option value="0">Off</option>
-          <option value="0.5">0.5 m</option>
-          <option value="1" selected>1 m</option>
-          <option value="2">2 m</option>
-          <option value="5">5 m</option>
-        </select>
-      </label>
-      <div id="editor-object-panel">
-        <label class="editor-picker">Object
-          <select id="editor-object"><option value="">Select an object</option></select>
-        </label>
-        <label class="editor-name-control" hidden>Component name
-          <input id="editor-object-name" type="text" placeholder="Component name" disabled autocomplete="off" spellcheck="false">
-        </label>
-        <div class="editor-view-tools">
-          <button type="button" id="editor-focus" disabled>Frame selection</button>
-          <button type="button" id="editor-duplicate" title="Duplicate (Ctrl+D)" disabled>Duplicate</button>
-          <button type="button" id="editor-store" disabled>Store</button>
-        </div>
-        <div class="editor-modes" role="group" aria-label="Transform tool">
-          <button type="button" data-editor-mode="translate" aria-pressed="true" disabled>Move <kbd>G</kbd></button>
-          <button type="button" data-editor-mode="rotate" aria-pressed="false" disabled>Rotate <kbd>R</kbd></button>
-          <button type="button" data-editor-mode="scale" aria-pressed="false" disabled>Scale <kbd>S</kbd></button>
-        </div>
-        <fieldset id="editor-fields" disabled>
-          <legend>Transform</legend>
-          <div class="editor-values">
-            <label>X (m)<input data-transform="position.x" type="number" step="any"></label>
-            <label>Z (m)<input data-transform="position.z" type="number" step="any"></label>
-            <label>Yaw (°)<input data-transform="yaw" type="number" step="any"></label>
-            <label><span data-size-label="x">Width (%)</span><input data-transform="scale.x" type="number" step="any"></label>
-            <label><span data-size-label="z">Depth (%)</span><input data-transform="scale.z" type="number" step="any"></label>
-            <label><span data-size-label="y">Height (%)</span><input data-transform="scale.y" type="number" step="any"></label>
-            <label id="editor-elevation" hidden>Y (m)<input data-transform="position.y" type="number" step="any"></label>
-            <label id="editor-door-offset" hidden>Along wall (m)<input data-transform="door" type="number" step="any"></label>
-          </div>
-          <output id="editor-size-detail" class="editor-size-detail" hidden></output>
-        </fieldset>
-      </div>
-      <fieldset id="editor-wall-fields" hidden>
-        <legend>Perimeter Wall Segment</legend>
-        <p id="editor-wall-length" class="editor-placement"></p>
-        <div class="editor-actions">
-          <button type="button" id="editor-wall-delete" class="editor-danger">Delete wall segment</button>
-          <button type="button" id="editor-wall-reset">Reset all walls</button>
-        </div>
-      </fieldset>
-      <div id="editor-land" hidden>
-        <div class="editor-actions editor-view-tools">
-          <button type="button" id="editor-land-survey">Preview survey outline</button>
-          <button type="button" id="editor-land-preset" title="Apply the survey outline and move placed objects to the deck">Load empty Stamford campus</button>
-        </div>
-        <div class="editor-land-summary"><output id="editor-land-size"></output><output id="editor-land-corners"></output></div>
-        <div class="editor-values editor-land-scale">
-          <label>Boundary scale (%)<input id="editor-land-scale" type="number" step="any" value="100"></label>
-          <button type="button" id="editor-land-rescale">Scale outline</button>
-        </div>
-        <p id="editor-land-help" class="editor-placement"></p>
-        <div class="editor-values">
-          <label>Corner X (m)<input id="editor-land-x" type="number" step="any"></label>
-          <label>Corner Z (m)<input id="editor-land-z" type="number" step="any"></label>
-        </div>
-        <div class="editor-view-tools">
-          <button type="button" id="editor-land-redraw">Draw new</button>
-          <button type="button" id="editor-land-remove">Remove corner</button>
-        </div>
-        <div class="editor-actions">
-          <button type="button" id="editor-land-apply" class="editor-export">Apply boundary</button>
-          <button type="button" id="editor-land-cancel">Cancel</button>
-        </div>
-      </div>
-      <div class="editor-actions editor-save">
-        <button type="button" id="editor-download-json" class="editor-export">Export JSON</button>
-        <button type="button" id="editor-copy-json">Copy JSON</button>
-        <button type="button" id="editor-import-json">Import JSON</button>
-      </div>
-    </section>
-    <section id="editor-deck" class="editor-deck" hidden aria-labelledby="editor-deck-title">
-      <div class="editor-deck-header">
-        <h2 id="editor-deck-title">Placement deck <output id="editor-deck-count">0</output></h2>
-        <div class="editor-palette" role="group" aria-label="New objects">
-          <button type="button" data-place="building" aria-pressed="false">+ Building</button>
-          <button type="button" data-place="tree" aria-pressed="false">+ Tree</button>
-          <button type="button" data-place="door" aria-pressed="false">+ Door</button>
-        </div>
-        <input type="search" id="editor-deck-search" placeholder="Find stored objects" aria-label="Find stored objects" hidden>
-        <div class="editor-history" role="group" aria-label="Edit history">
-          <button type="button" id="editor-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
-          <button type="button" id="editor-redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
-          <button type="button" id="editor-clear">Clear to deck</button>
-        </div>
-      </div>
-      <nav id="editor-deck-categories" class="editor-deck-categories" role="tablist" aria-label="Deck categories" hidden>
-        <button type="button" role="tab" data-deck-category="buildings" aria-selected="true" class="is-active">Buildings <span class="editor-deck-badge" data-category-count="buildings">0</span></button>
-        <button type="button" role="tab" data-deck-category="trees" aria-selected="false">Trees <span class="editor-deck-badge" data-category-count="trees">0</span></button>
-        <button type="button" role="tab" data-deck-category="facilities" aria-selected="false">Facilities <span class="editor-deck-badge" data-category-count="facilities">0</span></button>
-        <button type="button" role="tab" data-deck-category="doors" aria-selected="false">Doors <span class="editor-deck-badge" data-category-count="doors">0</span></button>
-        <button type="button" role="tab" data-deck-category="all" aria-selected="false">All <span class="editor-deck-badge" data-category-count="all">0</span></button>
-      </nav>
-      <div id="editor-deck-list" class="editor-deck-list" aria-label="Stored objects" hidden></div>
-      <div id="editor-feedback" class="editor-feedback" role="status" hidden></div>
-    </section>
-    <dialog id="editor-confirm" class="editor-confirm" aria-labelledby="editor-confirm-title" aria-describedby="editor-confirm-description">
-      <form method="dialog">
-        <h2 id="editor-confirm-title">Delete stored object?</h2>
-        <p id="editor-confirm-description"></p>
-        <div class="editor-actions">
-          <button value="cancel" autofocus>Cancel</button>
-          <button value="delete" class="editor-danger">Delete</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="editor-import-dialog" class="editor-confirm editor-import-dialog" aria-labelledby="editor-import-title">
-      <form method="dialog" id="editor-import-form">
-        <h2 id="editor-import-title">Import campus layout</h2>
-        <p class="editor-import-desc">Choose an exported <code>CAMPUS_MAP.json</code> file or paste JSON code below:</p>
-        <div class="editor-import-file-row">
-          <input type="file" id="editor-import-file" accept=".json,application/json" hidden>
-          <button type="button" id="editor-import-browse">Choose JSON file…</button>
-          <span id="editor-import-filename" class="editor-import-filename">No file selected</span>
-        </div>
-        <textarea id="editor-import-text" class="editor-import-text" rows="7" placeholder="Paste CAMPUS_MAP.json content here..."></textarea>
-        <div id="editor-import-feedback" class="editor-feedback editor-import-error" role="status" hidden></div>
-        <div class="editor-actions">
-          <button type="button" id="editor-import-cancel">Cancel</button>
-          <button type="button" id="editor-import-apply" class="editor-export">Apply layout</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="editor-rename-dialog" class="editor-confirm" aria-labelledby="editor-rename-title">
-      <form method="dialog" id="editor-rename-form">
-        <h2 id="editor-rename-title">Rename component</h2>
-        <div class="editor-name-row">
-          <label for="editor-rename-input">Component name</label>
-          <input type="text" id="editor-rename-input" class="editor-rename-input" required autocomplete="off" spellcheck="false" placeholder="Enter component name">
-        </div>
-        <div class="editor-actions">
-          <button type="button" id="editor-rename-cancel">Cancel</button>
-          <button type="submit" id="editor-rename-submit" class="editor-export">Save name</button>
-        </div>
-      </form>
-    </dialog>
   </main>
 
   <div class="transition" aria-hidden="true"><strong>Crossing the portal</strong></div>
+  <!-- DEMO Campus entry point -->
   <script type="module">
     import('./src/mainCampus.js').then(({ startCampus }) => startCampus()).catch((error) => {
       console.error(error);

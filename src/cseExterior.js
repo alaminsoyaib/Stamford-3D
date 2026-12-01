@@ -189,6 +189,8 @@ function buildRoof(root, colliders, { plaster, fascia, blue, roofDeck }, { width
   }
 }
 
+// DEMO CSE facade
+// Boxes form the brick screens and trim. The sign above them uses a photo texture.
 export async function createCseExterior(kit) {
   const adjacentStoryHeight = kit.map.buildings.official?.academicWing ? officialStoryHeight : academicStoryHeight;
   const url = new URL('../assets/cse-fascia.webp', import.meta.url);

@@ -1,10 +1,8 @@
 import * as THREE from 'three';
-import { addLocalCollider, standard } from './buildingFactory.js';
-import { snapPoseToPerimeterWall } from './campusBoundary.js';
+import { addLocalCollider, campusGroup, standard } from './buildingFactory.js';
 import { clayPot, leafGeometry } from './gatePlatform.js';
 import { groupAt, part, rod, seededRandom } from './sceneKit.js';
 
-const id = 'gate-planting-bed';
 const width = 5.2;
 const depth = 2.6;
 const curbHeight = 0.29;
@@ -86,31 +84,15 @@ function fanLeaves(parent, kit, base, size, breadth, count, rng) {
   }
 }
 
-export function buildGatePlantingBed(zone, kit, gate) {
+export function buildGatePlantingBed(zone, kit) {
   const { map, materials: m, foliage } = kit;
-  const elements = map.elements ??= {};
-  if (!elements[id]) {
-    const center = gate.localToWorld(new THREE.Vector3(8.15, 0, -(1.12 + 0.195)));
-    elements[id] = { x: center.x, z: center.z, yaw: THREE.MathUtils.radToDeg(gate.rotation.y), width, depth };
-    if (map.deck?.includes('entry-gate') || map.removedObjects?.includes('entry-gate')) (map.deck ??= []).push(id);
-  }
-  const scaleZ = elements[id].scale?.[2] ?? 1;
-  const snapped = snapPoseToPerimeterWall(map, elements[id].x, elements[id].z, 1.12 * scaleZ, { snapDistance: 2.5 });
-  if (snapped.snapped) {
-    elements[id].x = snapped.x;
-    elements[id].z = snapped.z;
-    elements[id].yaw = snapped.yawDeg;
-  }
-  const root = groupAt(zone, 'Gate-side planting bed', [0, 0, 0]);
-  kit.layout.add(id, root);
+  const root = campusGroup(zone, 'Gate-side planting bed', map.gate.plantingBed);
   buildCurb(root, m);
   addLocalCollider(kit.colliders, root, 0.49, -0.18, 4.21, 2.6);
   addLocalCollider(kit.colliders, root, -2.11, 0.44, 0.98, 1.36);
 
-  // These trees are part of the bed so storing or moving it keeps the planting intact.
-  kit.tree(root, 1.65, 0.45, 0.94, 'palm', 620, null).position.y = soilHeight;
-  const shadeTree = kit.tree(root, -1.04, 0.36, 1.05, 'shade', 621, null);
-  shadeTree.position.y = soilHeight;
+  kit.tree(root, { x: 1.65, y: soilHeight, z: 0.45 }, 0.94, 'palm', 620);
+  const shadeTree = kit.tree(root, { x: -1.04, y: soilHeight, z: 0.36 }, 1.05, 'shade', 621);
   shadeTree.rotation.z = 0.12;
   buildWhorledTree(groupAt(root, 'Tiered tree', [0.45, soilHeight, 0.23]), m, foliage);
 

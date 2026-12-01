@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { landExtent } from './campusBoundary.js';
-import { buildingOutline, surveyTreeId, worldOutline } from './campusFootprints.js';
+import { buildingOutline, worldOutline } from './campusFootprints.js';
 
 const moveCodes = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
-  'Space', 'ShiftLeft', 'ShiftRight', 'KeyC'
+  'ShiftLeft', 'ShiftRight'
 ]);
 const svgNS = 'http://www.w3.org/2000/svg';
 
+// DEMO Renderer and camera
+// Both pages use the same perspective camera setup and WebGL render loop.
 export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, resumeLabel }) {
   const canvas = document.getElementById('world');
   const start = document.getElementById('start');
@@ -42,7 +44,6 @@ export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, 
   controls.maxPolarAngle = Math.PI - 0.035;
   controls.pointerSpeed = 0.77;
   let active = false;
-  let alternateCamera = null;
   let ready = false;
   let awaitingLock = false;
   let dragPointer = null;
@@ -83,7 +84,7 @@ export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, 
   }
 
   function activate(mode) {
-    if (leaving || lostContext || alternateCamera) {
+    if (leaving || lostContext) {
       if (document.pointerLockElement === canvas) controls.unlock();
       return;
     }
@@ -121,8 +122,10 @@ export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, 
     activate('drag');
   }
 
+  // DEMO Mouse and touch controls
+  // Lock the mouse on desktop. On touch or if the lock fails, dragging turns the camera.
   function requestLock() {
-    if (!ready || leaving || lostContext || alternateCamera) return;
+    if (!ready || leaving || lostContext) return;
     awaitingLock = true;
     if (coarse.matches || !canvas.requestPointerLock) {
       useDrag();
@@ -149,7 +152,7 @@ export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, 
   document.getElementById('pause').addEventListener('click', pause);
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (!ready || leaving || lostContext || alternateCamera) return;
+    if (!ready || leaving || lostContext) return;
     if (!coarse.matches && document.pointerLockElement !== canvas) {
       requestLock();
     }
@@ -196,25 +199,24 @@ export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, 
   }
 
   function runAction(code) {
-    if (ready && !leaving && !lostContext && (!alternateCamera || code === 'KeyE')) actions[code]?.();
+    if (ready && !leaving && !lostContext) actions[code]?.();
   }
   for (const button of buttons) button.addEventListener('click', () => runAction(button.dataset.action));
   addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey
-      || event.target.matches?.('input, select, textarea') || event.target.closest?.('dialog[open]')) return;
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
     const code = event.code.replace(/^Numpad([1-4])$/, 'Digit$1');
     if (active && code === 'Escape') {
       pause();
       return;
     }
-    const shiftedEditorKey = shiftStrafe && event.shiftKey && code === 'KeyE';
-    if (active && (moveCodes.has(code) || (shiftStrafe && code === 'KeyQ') || shiftedEditorKey)) {
+    const strafeKey = shiftStrafe && (code === 'KeyQ' || (event.shiftKey && code === 'KeyE'));
+    if (active && (moveCodes.has(code) || strafeKey)) {
       keys.add(code);
       event.preventDefault();
       return;
     }
-    if (!event.repeat && !shiftedEditorKey) {
-      if (!ready && (code === 'KeyP' || code === 'KeyC' || code === 'KeyO')) {
+    if (!event.repeat) {
+      if (!ready && (code === 'KeyP' || code === 'KeyO')) {
         pendingAction = code;
       }
       runAction(code);
@@ -252,11 +254,6 @@ export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, 
     camera, scene, renderer, controls, announce, exitToStart,
     get active() { return active; },
     get leaving() { return leaving; },
-    setView(view) {
-      pause();
-      alternateCamera = view;
-      renderer.shadowMap.needsUpdate = shadows;
-    },
     down(...codes) {
       for (const code of codes) {
         if (keys.has(code) || mouseButtons.has(code)) return true;
@@ -268,7 +265,6 @@ export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, 
       actions = keyActions;
       ready = true;
       document.body.dataset.ready = 'true';
-      if (!import.meta.env?.PROD) document.querySelector('.camera-coordinates').hidden = false;
       status.textContent = '';
       start.disabled = false;
       start.hidden = false;
@@ -295,32 +291,11 @@ export function createRuntime({ fov, far, shadows = false, shiftStrafe = false, 
         previous = now;
         if (lostContext || document.hidden) return;
         time += dt;
-        const view = alternateCamera ?? camera;
-        frame(dt, time, view);
-        renderer.render(scene, view);
+        frame(dt, time);
+        renderer.render(scene, camera);
       });
     }
   };
-}
-
-export function movementAxes(runtime) {
-  const shift = runtime.down('ShiftLeft', 'ShiftRight');
-  const right = runtime.down('KeyD', 'ArrowRight') || (shift && runtime.down('KeyE'));
-  const left = runtime.down('KeyA', 'ArrowLeft') || (shift && runtime.down('KeyQ'));
-  const x = Number(right) - Number(left);
-  const z = Number(runtime.down('KeyW', 'ArrowUp')) - Number(runtime.down('KeyS', 'ArrowDown'));
-  return [x, z];
-}
-
-export function updateCoordinates(position) {
-  for (const axis of ['x', 'y', 'z']) {
-    const value = Math.abs(position[axis]) < 0.05 ? 0 : position[axis];
-    const el = document.getElementById(`coord-${axis}`);
-    if (el) {
-      el.value = value.toFixed(1);
-      el.textContent = value.toFixed(1);
-    }
-  }
 }
 
 export function setLocation(code, name) {
@@ -330,11 +305,11 @@ export function setLocation(code, name) {
   if (nameEl) nameEl.textContent = name;
 }
 
+// DEMO Campus minimap
+// The map is a top-down drawing of the same X and Z coordinates used by the camera.
 export function makeMinimap(map) {
   const svg = document.getElementById('minimap');
-  const removed = new Set([...(map.removedObjects ?? []), ...(map.deck ?? [])]);
-  svg.replaceChildren();
-  const { minX, maxX, minZ, maxZ, streetZ } = landExtent(map.boundary);
+  const { minX, maxX, minZ, streetZ } = landExtent(map.boundary);
   svg.setAttribute('viewBox', `${minX - 7} ${minZ - 4} ${maxX - minX + 14} ${streetZ - minZ + 8}`);
   function shape(tag, cssClass, attributes, parent = svg) {
     const element = document.createElementNS(svgNS, tag);
@@ -354,39 +329,17 @@ export function makeMinimap(map) {
   function polygon(cssClass, points, pose) {
     shape('polygon', cssClass, { points: worldOutline(points, pose).map((point) => point.join(',')).join(' ') });
   }
-  if (map.boundary.points) shape('polygon', 'outline', { points: map.boundary.points.map((point) => point.join(',')).join(' ') });
-  else shape('path', 'outline', {
-    d: `M${map.gate.x - 6},${maxZ} H${minX} V${minZ} H${maxX} V${maxZ} H${map.gate.x + 6}`
-  });
-  for (const [index, walkway] of map.walkways.entries()) {
-    if (!removed.has(`walkway:${index + 1}`)) rect('walkway', walkway);
-  }
-  if (!removed.has('ground')) rect('green', map.ground);
-  const garden = map.garden;
-  if (!removed.has('garden')) {
-    if (garden.points) polygon('green', garden.points, garden);
-    else shape('ellipse', 'green', {
-      cx: garden.x, cy: garden.z, rx: garden.radiusX * (garden.scale?.[0] ?? 1), ry: garden.radiusZ * (garden.scale?.[2] ?? 1),
-      transform: `rotate(${-(garden.yaw ?? 0)} ${garden.x} ${garden.z})`
-    });
-  }
-  for (const [id, building] of Object.entries(map.buildings)) {
-    if (removed.has(id)) continue;
-    if (building.westWing || building.rearLink || building.academicWing) polygon('footprint', buildingOutline(building), building);
+  shape('polygon', 'outline', { points: map.boundary.points.map((point) => point.join(',')).join(' ') });
+  rect('green', map.ground);
+  polygon('green', map.garden.points, map.garden);
+  for (const building of Object.values(map.buildings)) {
+    if (building.academicWing) polygon('footprint', buildingOutline(building), building);
     else rect('footprint', building);
   }
-  for (const [index, [x, z, radius]] of (map.surveyTrees ?? []).entries()) {
-    const id = surveyTreeId(index);
-    if (removed.has(id)) continue;
-    const pose = map.elements?.[id];
-    shape('circle', 'green', { cx: pose?.x ?? x, cy: pose?.z ?? z, r: radius * (pose?.scale?.[0] ?? 1) });
-  }
-  if (!removed.has('pool')) rect('water', map.pool);
-  const gatePlatform = map.elements?.['gate-platform'];
-  if (gatePlatform && !removed.has('gate-platform')) rect('footprint gate-platform', gatePlatform);
-  const gatePlantingBed = map.elements?.['gate-planting-bed'];
-  if (gatePlantingBed && !removed.has('gate-planting-bed')) rect('green gate-planting-bed', gatePlantingBed);
-  const stops = map.stops.filter(({ key }) => key !== '4' || !removed.has('pool')).map(({ key, position: [x, , z] }) => {
+  rect('water', map.pool);
+  rect('footprint gate-platform', map.gate.platform);
+  rect('green gate-planting-bed', map.gate.plantingBed);
+  const stops = map.stops.map(({ key, position: [x, , z] }) => {
     const marker = shape('g', '', { transform: `translate(${x - 5} ${z})` });
     shape('circle', 'checkpoint-dot', { r: 3.45 }, marker);
     shape('text', 'checkpoint-text', { x: 0, y: 0 }, marker).textContent = key;

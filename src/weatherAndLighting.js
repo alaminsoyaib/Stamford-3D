@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { standard } from './buildingFactory.js';
-import { batchStaticMeshes, box, cylinder, groupAt, rod, seededRandom } from './sceneKit.js';
+import { seededRandom } from './sceneKit.js';
 
 const seasons = [
   { fog: 0.0062, leaves: ['#45663b', '#66834a', '#7d9654', '#547943'], haze: '#cbdad0' },
@@ -64,6 +63,8 @@ function createSky(scene) {
   return sky;
 }
 
+// DEMO Rain particles
+// Drops fall at different speeds. A drop that leaves the volume starts again at the top.
 function createRain(scene, renderer) {
   const count = 3600;
   const width = 33;
@@ -129,34 +130,12 @@ function createRain(scene, renderer) {
   };
 }
 
-function createLamps(scene, kit) {
-  const { materials } = kit;
-  const lamps = groupAt(scene, 'Warm campus streetlamps', [0, 0, 0]);
-  const bulb = standard('#f9e4bb', { emissive: '#ffc36e', emissiveIntensity: 0 });
-  for (const [x, z, yaw] of [
-    [3.95, 30.2, Math.PI], [-7.5, 14.4, 0], [18.1, 4.7, 0],
-    [37.9, -13.5, Math.PI], [33.8, -37.7, 0], [14.6, -34.7, Math.PI],
-    [-14.1, -47.3, 0], [12.9, -54.2, Math.PI], [3.0, -70.4, 0]
-  ]) {
-    const root = kit.prop(lamps, 'lamp', 'Streetlamp', x, z, yaw);
-    cylinder(root, materials.steel, 0.105, 4.2, [0, 2.1, 0]);
-    cylinder(root, materials.black, 0.182, 0.47, [0, 0.235, 0]);
-    rod(root, materials.steel, [0, 3.94, 0], [0.66, 4.18, 0], 0.06);
-    box(root, materials.steel, [0.38, 0.15, 0.29], [0.75, 4.13, 0]);
-    box(root, bulb, [0.32, 0.061, 0.23], [0.75, 4.027, 0]);
-    const light = new THREE.PointLight('#ffc482', 0, 18, 2);
-    light.position.set(0.73, 3.89, 0);
-    root.add(light);
-  }
-  batchStaticMeshes(lamps);
-  return { bulb, group: lamps };
-}
-
+// DEMO Day, night and seasons
+// Daylight, fog and leaf colours fade toward the selected settings each frame.
 export function createWeather(runtime, kit) {
   const { scene, camera, renderer } = runtime;
   const { materials, foliage, windowMaterials } = kit;
   const sky = createSky(scene);
-  const lamps = createLamps(scene, kit);
   const rain = createRain(scene, renderer);
   scene.fog = new THREE.FogExp2(seasons[0].haze, seasons[0].fog);
   scene.background = new THREE.Color(seasons[0].haze);
@@ -194,7 +173,7 @@ export function createWeather(runtime, kit) {
   const nightFog = new THREE.Color('#1c2f48');
   const overcast = new THREE.Color('#a6b8bf');
   const currentHaze = hazeTarget.clone();
-  const ground = [materials.paving, materials.lane, materials.deck].map((material) => [material, material.color.clone()]);
+  const ground = [materials.paving, materials.deck].map((material) => [material, material.color.clone()]);
   const anchor = new THREE.Vector3(Infinity, 0, Infinity);
 
   function applyPreferences() {
@@ -215,17 +194,16 @@ export function createWeather(runtime, kit) {
       KeyR() { state.rain = !state.rain; applyPreferences(); },
       KeyV() { state.season = (state.season + 1) % seasons.length; applyPreferences(); }
     },
-    update(dt, view = camera, overhead = false) {
+    update(dt) {
       const blend = 1 - Math.exp(-dt * 2.75);
       night += (Number(state.night) - night) * blend;
       wet += (Number(state.rain) - wet) * blend;
       hazeDensity += (seasons[state.season].fog - hazeDensity) * blend;
       currentHaze.lerp(hazeTarget, blend);
       scene.fog.color.copy(currentHaze).lerp(overcast, wet * 0.75).lerp(nightFog, night * 0.96);
-      scene.fog.density = overhead ? 0 : hazeDensity + wet * 0.008 + night * 0.003;
+      scene.fog.density = hazeDensity + wet * 0.008 + night * 0.003;
       scene.background.copy(scene.fog.color);
-      sky.visible = !overhead;
-      sky.position.copy(view.position);
+      sky.position.copy(camera.position);
       sky.material.uniforms.uNight.value = night;
       sky.material.uniforms.uRain.value = wet;
       sky.material.uniforms.uHorizon.value.copy(scene.fog.color);
@@ -233,10 +211,6 @@ export function createWeather(runtime, kit) {
       sun.color.copy(warmSun).lerp(moon, night);
       hemisphere.intensity = THREE.MathUtils.lerp(1.62, 0.52, night);
       ambient.intensity = THREE.MathUtils.lerp(0.24, 0.14, night);
-      for (const root of lamps.group.children) {
-        root.traverse((object) => { if (object.isPointLight) object.intensity = night * 66; });
-      }
-      lamps.bulb.emissiveIntensity = night * 1.6;
       for (const material of windowMaterials) material.emissiveIntensity = night * 0.92;
       for (const [index, material] of foliage.entries()) material.color.lerp(leafTargets[index], blend);
       for (const [material, base] of ground) {
@@ -253,7 +227,7 @@ export function createWeather(runtime, kit) {
         sun.position.copy(anchor).addScaledVector(sunDirection, 73);
         renderer.shadowMap.needsUpdate = true;
       }
-      rain(dt, view.position, overhead ? 0 : wet);
+      rain(dt, camera.position, wet);
       return (1 - night * 0.89) * (1 - wet * 0.49);
     }
   };

@@ -293,11 +293,13 @@ export function computeGroundEnclosureBounds(kit, { lawn, courtSite, courtHalfW 
   return { centerWorldX, centerWorldZ, yaw, halfW, halfD, frontSide, openShelterSide };
 }
 
+// DEMO Ground fence and seating
+// The fence follows the outside of the lawn and court, with a gap for the entrance.
 export function buildGroundEnclosure(parent, kit, context = {}) {
   const assets = getFenceAssets(kit);
   const bounds = computeGroundEnclosureBounds(kit, context);
   const { centerWorldX, centerWorldZ, yaw, halfW, halfD, frontSide, openShelterSide } = bounds;
-  const root = kit.prop(parent, 'ground-fence', 'Central ground fence and seating', centerWorldX, centerWorldZ, yaw);
+  const root = groupAt(parent, 'Central ground fence and seating', [centerWorldX, 0, centerWorldZ], yaw);
   const { entranceWidth, seatingCurbHeight, seatingCurbDepth, frontFenceHeight, courtFenceHeight } = GROUND_FENCE_SPECS;
 
   // Canonical edge descriptors in root local XZ space: start, end, outward unit normal, inner normal sign

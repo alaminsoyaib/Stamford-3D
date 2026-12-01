@@ -59,49 +59,43 @@ export function groupAt(parent, name, position, yaw = 0) {
   return group;
 }
 
-// Keep batches within an editable object or a spatial cell so offscreen batches can be culled.
-export function batchStaticMeshes(root) {
+// DEMO Instanced meshes
+// Parts that share geometry and material can use one draw call. Small spatial batches
+// let the renderer skip groups of parts that are outside the camera view.
+export function batchStaticMeshes(root, cellSize = 24) {
   root.updateWorldMatrix(true, true);
-  const targets = new Map();
+  const batches = new Map();
   const position = new THREE.Vector3();
-  function collect(node, owner) {
-    if (node.userData.layoutId) owner = node;
+  root.traverse((node) => {
     if (node.isMesh && !node.isInstancedMesh && !Array.isArray(node.material) && !node.material.transparent) {
-      const target = owner ?? root;
-      if (!targets.has(target)) targets.set(target, new Map());
-      const batches = targets.get(target);
       position.setFromMatrixPosition(node.matrixWorld);
-      const cell = owner ? '' : `/${Math.floor(position.x / 24)}/${Math.floor(position.y / 24)}/${Math.floor(position.z / 24)}`;
-      const key = [node.geometry.id, node.material.id, node.castShadow, node.receiveShadow, Boolean(node.userData.grade)].join('/') + cell;
+      const cell = [position.x, position.y, position.z].map((value) => Math.floor((value + cellSize / 2) / cellSize)).join('/');
+      const key = [node.geometry.id, node.material.id, node.castShadow, node.receiveShadow, Boolean(node.userData.grade), cell].join('/');
       if (!batches.has(key)) batches.set(key, []);
       batches.get(key).push(node);
     }
-    for (const child of node.children) collect(child, owner);
-  }
-  collect(root);
+  });
   const local = new THREE.Matrix4();
-  for (const [target, batches] of targets) {
-    const targetInverse = target.matrixWorld.clone().invert();
-    for (const meshes of batches.values()) {
-      if (meshes.length < 3) continue;
-      const first = meshes[0];
-      const batch = new THREE.InstancedMesh(first.geometry, first.material, meshes.length);
-      batch.castShadow = first.castShadow;
-      batch.receiveShadow = first.receiveShadow;
-      batch.userData.grade = first.userData.grade;
-      for (const [index, mesh] of meshes.entries()) {
-        batch.setMatrixAt(index, local.multiplyMatrices(targetInverse, mesh.matrixWorld));
-        mesh.removeFromParent();
-      }
-      batch.computeBoundingSphere();
-      batch.computeBoundingBox();
-      batch.matrixAutoUpdate = false;
-      target.add(batch);
+  const inverse = root.matrixWorld.clone().invert();
+  for (const meshes of batches.values()) {
+    if (meshes.length < 2) continue;
+    const first = meshes[0];
+    const batch = new THREE.InstancedMesh(first.geometry, first.material, meshes.length);
+    batch.castShadow = first.castShadow;
+    batch.receiveShadow = first.receiveShadow;
+    batch.userData.grade = first.userData.grade;
+    for (const [index, mesh] of meshes.entries()) {
+      batch.setMatrixAt(index, local.multiplyMatrices(inverse, mesh.matrixWorld));
+      mesh.removeFromParent();
     }
+    batch.computeBoundingSphere();
+    batch.computeBoundingBox();
+    batch.matrixAutoUpdate = false;
+    root.add(batch);
   }
 
   root.traverse((node) => {
-    if (node === root || node.userData.layoutId) return;
+    if (node === root) return;
     node.updateMatrix();
     node.matrixAutoUpdate = false;
   });
@@ -111,66 +105,6 @@ export function cameraFrustum(camera, frustum, projectionView) {
   camera.updateMatrixWorld();
   projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   return frustum.setFromProjectionMatrix(projectionView);
-}
-
-export function createSceneryBatches(scene, entries) {
-  const scenery = groupAt(scene, 'Walking view scenery batches', [0, 0, 0]);
-  const matrix = new THREE.Matrix4();
-  const world = new THREE.Matrix4();
-  let stale = true;
-  function rebuild() {
-    const batches = new Map();
-    const position = new THREE.Vector3();
-    for (const { root, elevation, buildingId } of entries.values()) {
-      if (elevation || buildingId) continue;
-      root.updateWorldMatrix(true, true);
-      position.setFromMatrixPosition(root.matrixWorld);
-      const cell = `${Math.floor((position.x + 22) / 44)}/${Math.floor((position.z + 22) / 44)}`;
-      root.traverse((mesh) => {
-        if (!mesh.isMesh || mesh.userData.grade || mesh.material.transparent || Array.isArray(mesh.material)) return;
-        mesh.visible = true;
-        const key = [mesh.geometry.id, mesh.material.id, mesh.castShadow, mesh.receiveShadow, cell].join('/');
-        if (!batches.has(key)) batches.set(key, []);
-        batches.get(key).push(mesh);
-      });
-    }
-    for (const batch of scenery.children) batch.dispose();
-    scenery.clear();
-    for (const meshes of batches.values()) {
-      if (meshes.length < 2) continue;
-      const first = meshes[0];
-      const count = meshes.reduce((total, mesh) => total + (mesh.isInstancedMesh ? mesh.count : 1), 0);
-      const batch = new THREE.InstancedMesh(first.geometry, first.material, count);
-      batch.castShadow = first.castShadow;
-      batch.receiveShadow = first.receiveShadow;
-      batch.matrixAutoUpdate = false;
-      batch.userData.sources = meshes;
-      let index = 0;
-      for (const mesh of meshes) {
-        if (mesh.isInstancedMesh) {
-          for (let i = 0; i < mesh.count; i++) {
-            mesh.getMatrixAt(i, matrix);
-            batch.setMatrixAt(index++, world.multiplyMatrices(mesh.matrixWorld, matrix));
-          }
-        } else {
-          batch.setMatrixAt(index++, mesh.matrixWorld);
-        }
-      }
-      batch.computeBoundingSphere();
-      scenery.add(batch);
-    }
-    stale = false;
-  }
-  return {
-    invalidate() { stale = true; },
-    setEditing(editing) {
-      if (!editing && stale) rebuild();
-      scenery.visible = !editing;
-      for (const batch of scenery.children) {
-        for (const mesh of batch.userData.sources) mesh.visible = editing;
-      }
-    }
-  };
 }
 
 let glowMap;
@@ -192,6 +126,8 @@ export function glowSprite(color, size, opacity) {
   return sprite;
 }
 
+// DEMO Portal ring and glow
+// Both scenes use the same ring. The campus ring is turned flat under the pool.
 export function createPortal(parent, { name, position, tilt = 0, radius = 1.52 }) {
   const root = groupAt(parent, name, position);
   const aperture = groupAt(root, 'Portal aperture', [0, 0, 0]);

@@ -1,10 +1,9 @@
-import { addLocalCollider, floor, sign, standard } from './buildingFactory.js';
+import { addLocalCollider, sign, standard } from './buildingFactory.js';
 import { academicBuildingOptions } from './academicBuilding.js';
 import { buildCampusBus } from './campusBus.js';
-import { westWingBounds } from './campusFootprints.js';
 import { createCseExterior, cseStoryHeight } from './cseExterior.js';
 import { createCseMonument } from './cseMonument.js';
-import { batchStaticMeshes, box, canvasTexture, groupAt, part, unitPlane } from './sceneKit.js';
+import { box, canvasTexture, groupAt, part, unitPlane } from './sceneKit.js';
 
 const muralMaterials = new Map();
 
@@ -50,6 +49,7 @@ function mural(parent, position, width, palette, title) {
   mesh.castShadow = false;
 }
 
+// DEMO CSE Building and Admission Wing
 export async function buildCSEAdmission(scene, kit) {
   const { map, materials: m } = kit;
   const zone = groupAt(scene, 'Zone B · CSE and Admission', [0, 0, 0]);
@@ -62,37 +62,19 @@ export async function buildCSEAdmission(scene, kit) {
 
   kit.building(zone, 'official', 'official', {
     academicWing: academicBuildingOptions(kit),
-    rearFloorSetback: 0.32,
     title: 'OFFICIAL BUILDING', subtitle: 'ADMISSION & CAMPUS SERVICES', signWidth: 7.05,
     doors: [
       { x: -4.8, title: 'Admission Office', subtitle: 'ADMISSIONS WELCOME CENTER', width: 2.8, signWidth: 3.92, glass: true },
       { x: 5.6, title: 'Academic Gate 01', width: 2.15, signWidth: 3.0, glass: true }
     ],
     windows: [{ x: -9.5, width: 2.1 }, { x: 0.13, width: 2.14 }, { x: 9.4, width: 2.3 }],
-    details({ root, facade, fixtureX, spec, height, frontFloors }) {
+    details({ root, facade, fixtureX }) {
       box(root, m.blue, [4.54, 0.21, 1.21], [fixtureX(-4.8), 2.89, facade + 0.34]).rotation.x = 0.08;
       addLocalCollider(kit.colliders, root, fixtureX(-4.8), facade + 0.34, 4.54, 1.21, true, 3.05, 2.74);
-      const wing = westWingBounds(spec);
-      if (!wing) return;
-      const block = groupAt(root, 'Official Building west wing', [wing.x, 0, wing.z]);
-      box(block, m.official, [wing.width, height, wing.depth], [0, height / 2, 0]);
-      box(block, m.concrete, [wing.width, 0.22, wing.depth], [0, height + 0.08, 0]);
-      box(block, m.official, [wing.width, 0.37, wing.depth], [0, height + 0.35, 0]);
-      const story = height / frontFloors;
-      const bays = Math.max(1, Math.floor(wing.width / 3));
-      for (let level = 0; level < frontFloors; level++) {
-        for (let bay = 0; bay < bays; bay++) {
-          const x = ((bay + 0.5) / bays - 0.5) * wing.width;
-          kit.windowAt(block, x, (level + 0.5) * story, wing.depth / 2 + 0.025, Math.min(2.16, wing.width * 0.6), 1.25, m.concrete);
-        }
-      }
-      addLocalCollider(kit.colliders, block, 0, 0, wing.width, wing.depth, true, height + 0.535, 0);
     }
   });
-  if (!map.surveyTrees) for (const px of [-7.7, -2.4]) kit.planter(zone, 9 + px, -0.87, 0.39, 44 + px);
-
-  kit.building(zone, 'garage', 'garage', {
-    awning: true, title: 'CAMPUS PARKING', minWidth: 5.15,
+  const garage = {
+    awning: true, title: 'CAMPUS PARKING',
     details({ root, face, width }) {
       const bays = Math.max(1, Math.floor(width / 5.12));
       for (let bay = 0; bay < bays; bay++) {
@@ -103,34 +85,19 @@ export async function buildCSEAdmission(scene, kit) {
         }
       }
     }
-  });
-  const busSpec = map.buildings.bus ??= { label: 'Varsity Bus', x: 24.2, z: 9.3, yaw: 33, width: 2.89, depth: 8.5, floors: 1 };
-  const bus = kit.layout.add('bus', buildCampusBus(zone, busSpec, kit.colliders), busSpec);
-  kit.refreshColliders(bus);
-  const parkingSpec = (map.elements ??= {})['bus-parking'] ??= { x: busSpec.x, z: busSpec.z, yaw: busSpec.yaw };
-  const parking = groupAt(zone, 'Varsity bus parking markings', [parkingSpec.x, 0, parkingSpec.z]);
-  kit.layout.add('bus-parking', parking, parkingSpec, { surface: true });
-  floor(parking, standard('#b9b69c'), 0, 0, 4.1, 9.3, 0.012);
-  for (const px of [-1.87, 1.87]) floor(parking, m.white, px, 0, 0.1, 9.13, 0.016);
-  if (!map.surveyTrees) for (const [x, z, s, type] of [
-    [17.8, 3.8, 0.85, 'palm'], [28.6, 17.0, 0.89, 'shade'], [29.25, 5.9, 1.15, 'shade'],
-    [-33.9, 7.2, 1.15, 'shade'], [-29.1, 11.3, 0.85, 'palm'], [25.7, -1.8, 0.96, 'palm']
-  ]) kit.tree(zone, x, z, s, type, 920 + Math.round(x * 43 + z * 139));
-  kit.direction(zone, { x: 28.7, z: 2.65, title: 'LIBRARIES ↗', subtitle: 'CSE  •  PHARMACY  •  LAW', width: 2.7 });
-  batchStaticMeshes(zone);
+  };
+  for (const id of ['garage', 'parkingAnnex', 'parkingAnnexNorth']) {
+    kit.building(zone, id, 'garage', garage);
+  }
+  buildCampusBus(zone, map.buildings.bus, kit.colliders);
 
+  // DEMO Laboratories and libraries
   const corridor = groupAt(scene, 'Zone C · Libraries and Law Corridor', [0, 0, 0]);
-  kit.building(corridor, 'lab', 'utility', {
+  const lab = {
     awning: true, doors: [{ x: -0.75, title: 'High Voltage Lab', width: 1.52, material: m.concrete }],
     windows: [{ x: 1.49, width: 1.22, shade: true }]
-  });
-  kit.building(corridor, 'washroom', 'utility', {
-    awning: true, doors: [{ x: 0.95, title: 'Male Washroom', width: 1.3, signWidth: 1.84, material: m.steel }],
-    details({ root, face, placeX }) {
-      mural(root, [placeX(-1.28), 1.29, face + 0.063], 2.05,
-        ['#dcb66e', '#e57e6b', '#8b9851', '#597342', '#294b50'], 'GROW');
-    }
-  });
+  };
+  for (const id of ['lab', 'labWest', 'labFarWest']) kit.building(corridor, id, 'utility', lab);
 
   kit.building(corridor, 'cseLibrary', 'utility', {
     awning: true, title: 'CSE LIBRARY', subtitle: 'STAMFORD UNIVERSITY BANGLADESH', signWidth: 4.25,
@@ -147,7 +114,6 @@ export async function buildCSEAdmission(scene, kit) {
     title: 'LAW BUILDING', signWidth: 4.23, doors: [{ x: -0.9, title: 'Faculty of Law', width: 1.78, glass: true }],
     windows: [{ x: 2.43, width: 1.55 }]
   });
-  kit.direction(corridor, { x: 37.8, z: -11.8, title: 'LAW BUILDING →', subtitle: 'SIDE CORRIDOR', width: 2.68 });
 
   kit.building(corridor, 'pharmacyLibrary', 'utility', {
     title: 'PHARMACY LIBRARY', subtitle: 'DEPARTMENT OF PHARMACY', signWidth: 4.88,
@@ -158,13 +124,5 @@ export async function buildCSEAdmission(scene, kit) {
         ['#c4d9cd', '#e47e73', '#8fb6af', '#d9a374', '#345e79'], 'STUDY');
     }
   });
-  kit.direction(corridor, { x: 30.8, z: -41.7, title: 'CENTRAL GROUND ↖', subtitle: 'ACADEMIC BUILDING  •  POOL', width: 3.13 });
-  if (!map.surveyTrees) for (const [x, z, s, type] of [
-    [29.45, -8.0, 0.91, 'shade'], [29.5, -20.4, 0.72, 'palm'], [41.3, -40.5, 0.95, 'shade'], [47.9, -28.2, 1.03, 'shade']
-  ]) kit.tree(corridor, x, z, s, type, 1130 + Math.round(x * 14 + z));
-  for (const [x, z] of [[40.34, 3.4], [40.1, -8.65], [35.58, -34.5], [33.8, -35.8], [29.45, -23.3]]) {
-    kit.planter(corridor, x, z, 0.31, x * 160 + z * 40);
-  }
-  kit.bench(corridor, 30.3, -5.22, Math.PI / 2);
-  batchStaticMeshes(corridor);
+  for (const id of ['utilityByCseLibrary', 'utilityByPharmacyLibrary']) kit.building(corridor, id, 'utility');
 }

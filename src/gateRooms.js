@@ -92,6 +92,7 @@ function facadeWall(parent, material, span, story, openings) {
   wallBand(parent, material, left, span / 2, 0, story);
 }
 
+// DEMO Guard rooms and shelter
 export function createGateRoomModels({ materials, colliders }) {
   const plaster = paintedPlaster();
   const base = standard('#222627');
@@ -260,7 +261,6 @@ export function createGateRoomModels({ materials, colliders }) {
 
   const room = (guardian) => ({
     wall: plaster,
-    minWidth: guardian ? 2.9 : 4.3,
     roofTop: ({ story, height }) => height - story + measuredEave - (guardian ? 0.14 : 0) + 0.14,
     groundExterior({ root, width, depth, story, facade }) {
       const front = groupAt(root, guardian ? 'Guardian room frontage' : 'Guard room frontage', [0, 0, facade]);

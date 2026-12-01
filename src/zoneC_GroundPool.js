@@ -1,27 +1,18 @@
 import * as THREE from 'three';
-import { addLocalCollider, floor, sign, standard } from './buildingFactory.js';
-import { academicBuildingOptions } from './academicBuilding.js';
-import { worldOutline } from './campusFootprints.js';
-import { rounded } from './campusLayout.js';
-import { canteenBuildingOptions, getCanteenPatioMaterials } from './canteenBuilding.js';
+import { addLocalCollider, campusGroup, floor, standard } from './buildingFactory.js';
+import { canteenBuildingOptions } from './canteenBuilding.js';
 import { buildCivilSeatingWall } from './civilSeatingWall.js';
 import { buildFieldShelter } from './fieldShelter.js';
 import { buildGroundEnclosure } from './groundEnclosure.js';
-import { batchStaticMeshes, box, createPortal, cylinder, groupAt, part, rod } from './sceneKit.js';
+import { box, groupAt, part, rod } from './sceneKit.js';
 
-const parasolGeometry = new THREE.ConeGeometry(1, 0.47, 9, 1);
-
+// DEMO Central ground and sports court
 function buildGroundDetails(parent, kit) {
   const { ground } = kit.map;
   const m = kit.materials;
-  const lawn = groupAt(parent, 'Central lawn', [ground.x, 0, ground.z]);
-  kit.layout.add('ground', lawn, ground, { surface: true });
+  const lawn = campusGroup(parent, 'Central lawn', ground);
   floor(lawn, m.field, 0, 0, ground.width, ground.depth, 0.022, 2.4);
-  const surveyed = Boolean(kit.map.surveyTrees);
-  const courtSite = kit.prop(parent, 'court', 'Sports court', surveyed ? ground.x : -1.9,
-    surveyed ? ground.z : -35.8, surveyed ? ground.yaw * Math.PI / 180 : 0, { surface: true });
-  const court = groupAt(courtSite, 'Court surface and markings', [0, 0, 0]);
-  if (surveyed) court.scale.setScalar(0.81);
+  const court = campusGroup(parent, 'Sports court', ground.court);
   const courtX = 0;
   const courtZ = 0;
   const courtW = 14;
@@ -50,51 +41,23 @@ function buildGroundDetails(parent, kit) {
   circle.castShadow = false;
   circle.userData.grade = true;
 
-  const [shelterX, shelterZ, shelterYaw] = surveyed
-    ? [...worldOutline([[0, 11.5]], ground)[0].map(rounded), ground.yaw * Math.PI / 180]
-    : [-15.2, -43.4, Math.PI / 2];
-  const shelter = kit.prop(parent, 'shelter', 'Field shelter', shelterX, shelterZ, shelterYaw);
+  const shelter = campusGroup(parent, 'Field shelter', ground.shelter);
   buildFieldShelter(shelter, kit);
-  const courtScale = surveyed ? 0.81 : 1;
   buildGroundEnclosure(parent, kit, {
     lawn,
-    courtSite,
-    courtHalfW: ((courtW + 0.72) * courtScale) / 2,
-    courtHalfD: ((courtD + 0.7) * courtScale) / 2,
+    courtSite: court,
+    courtHalfW: (courtW + 0.72) / 2,
+    courtHalfD: (courtD + 0.7) / 2,
     shelter
   });
-  if (surveyed) return;
-  kit.bench(parent, 14, -31.1, -Math.PI / 2);
-  kit.bench(parent, 14, -36.5, -Math.PI / 2);
-  kit.bench(parent, 1.9, -51.3);
-  const banyan = kit.tree(parent, -14.6, -29.9, 1.08, 'banyan', 792);
+  const banyan = kit.tree(parent, ground.banyan, 1.08, 'banyan', 792);
+  addLocalCollider(kit.colliders, banyan, 0, 0, 1.65, 1.65);
   addLocalCollider(kit.colliders, banyan, 0, 0, 3.6, 3.6, true, 0.56, 0);
-  for (const [x, z, size, type] of [
-    [13.4, -22, 1.06, 'palm'], [14, -48.9, 1.02, 'palm'], [-15.6, -49.6, 0.88, 'shade'],
-    [-17.6, -37.8, 0.83, 'palm'], [0.4, -49.6, 0.8, 'palm'], [-18.7, -57, 1.1, 'shade']
-  ]) kit.tree(parent, x, z, size, type, Math.floor(x * 17 - z * 113));
-  for (const [x, z] of [[-15, -51.5], [13.7, -40.4], [13.8, -27.4], [-12.4, -23.1]]) {
-    kit.planter(parent, x, z, 0.32, -z * 328);
-  }
 }
 
-function buildCanteen(parent, kit) {
-  const m = kit.materials;
-  kit.building(parent, 'canteen', 'cafe', canteenBuildingOptions(kit));
-  const patioMats = getCanteenPatioMaterials();
-  const tables = kit.map.surveyTrees ? worldOutline([[-2.4, 4.2], [2.3, 4.2]], kit.map.buildings.canteen)
-    : [[-12.7, -50.25], [-8.45, -50.6]];
-  for (const [x, z] of tables) {
-    const patio = kit.prop(parent, 'umbrella', 'Café umbrella and table', x, z);
-    cylinder(patio, patioMats.pole, 0.044, 2.4, [0, 1.2, 0]);
-    part(patio, parasolGeometry, patioMats.canopy, [0, 2.44, 0], [1.42, 1, 1.42]);
-    cylinder(patio, m.wood, 0.67, 0.086, [0, 0.76, 0]);
-    for (const dx of [-0.81, 0.81]) cylinder(patio, m.concrete, 0.22, 0.42, [dx, 0.21, 0]);
-    addLocalCollider(kit.colliders, patio, 0, 0, 1.92, 1.34, true, 2.20, 0);
-    addLocalCollider(kit.colliders, patio, 0, 0, 2.60, 2.60, true, 2.72, 2.15);
-  }
-}
-
+// DEMO Pool waves and caustics
+// Wave height = .048 sin(1.65x + 1.7t) + .032 cos(1.9z - 1.31t) in pool coordinates.
+// The second shader uses the same moving ripple pattern to draw light on the pool floor.
 function poolWater(scene, pool) {
   const geometry = new THREE.PlaneGeometry(pool.width, pool.depth, 26, 42);
   geometry.computeBoundingSphere();
@@ -137,7 +100,6 @@ function poolWater(scene, pool) {
     transparent: true, depthWrite: false, side: THREE.DoubleSide
   }));
   surface.position.y = pool.waterY;
-  surface.userData.skipPick = true;
   surface.rotation.x = -Math.PI / 2;
   surface.renderOrder = 3;
   scene.add(surface);
@@ -154,13 +116,11 @@ function poolWater(scene, pool) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
   }));
   caustics.position.y = pool.bottomY + 0.016;
-  caustics.userData.skipPick = true;
   caustics.rotation.x = -Math.PI / 2;
   scene.add(caustics);
   return (time, daylight) => {
     timeUniform.value = time;
     dayUniform.value = daylight;
-    // The vertex shader evaluates h(x,z,t) = .048 sin(1.65x + 1.7t) + .032 cos(1.9z - 1.31t).
   };
 }
 
@@ -177,6 +137,53 @@ export function addPoolBasinColliders(colliders, parent, pool) {
   addLocalCollider(colliders, parent, ladderX - 0.42, ladderZ, 0.90, 0.80, true, 0.63, 0);
 }
 
+// DEMO Pool opening in the ground
+// The shader uses the pool's local X and Z to hide paving directly over the basin.
+export function createPoolOpening(pool, root) {
+  const halfSize = new THREE.Vector2(pool.width / 2, pool.depth / 2);
+  const materials = new Map();
+  root.updateWorldMatrix(true, false);
+  const worldToPool = root.matrixWorld.clone().invert();
+  return {
+    local(position, target) { return target.copy(position).applyMatrix4(worldToPool); },
+    terrain(material) {
+      if (materials.has(material)) return materials.get(material);
+      const clipped = material.clone();
+      clipped.onBeforeCompile = (shader) => {
+        shader.uniforms.campusPoolInverse = { value: worldToPool };
+        shader.uniforms.campusPoolHalfSize = { value: halfSize };
+        shader.vertexShader = `uniform mat4 campusPoolInverse;
+          varying vec2 campusPoolXZ;
+          ${shader.vertexShader.replace('#include <project_vertex>', `
+            vec4 poolVertex = vec4(transformed, 1.0);
+            #ifdef USE_INSTANCING
+              poolVertex = instanceMatrix * poolVertex;
+            #endif
+            campusPoolXZ = (campusPoolInverse * modelMatrix * poolVertex).xz;
+            #include <project_vertex>`)}`;
+        shader.fragmentShader = `uniform vec2 campusPoolHalfSize;
+          varying vec2 campusPoolXZ;
+          ${shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+            #include <clipping_planes_fragment>
+            if (all(lessThan(abs(campusPoolXZ), campusPoolHalfSize))) discard;`)}`;
+      };
+      materials.set(material, clipped);
+      return clipped;
+    },
+    syncMaterials() {
+      for (const [source, target] of materials) {
+        target.color.copy(source.color);
+        target.roughness = source.roughness;
+        if (source.isMeshPhysicalMaterial) {
+          target.clearcoat = source.clearcoat;
+          target.specularIntensity = source.specularIntensity;
+        }
+      }
+    }
+  };
+}
+
+// DEMO Pool basin, steps and ladder
 function buildPoolBasin(parent, kit) {
   const { pool } = kit.map;
   const { width, depth, bottomY } = pool;
@@ -232,60 +239,23 @@ function buildPoolSurroundings(parent, kit) {
       }
     }
   });
-  const surveyed = Boolean(kit.map.surveyTrees);
-  const { pool } = kit.map;
-  const [[gateX, gateZ]] = surveyed ? worldOutline([[0, pool.depth / 2 + 4.15]], pool) : [[10.5, -54.85]];
-  const gate = kit.prop(parent, 'pool-gate', 'Swimming pool gate', gateX, gateZ, surveyed ? pool.yaw * Math.PI / 180 : 0);
-  for (const px of [-3.34, 3.34]) {
-    box(gate, m.brick, [0.53, 2.58, 0.58], [px, 1.29, 0]);
-    box(gate, m.concrete, [0.68, 0.15, 0.73], [px, 2.59, 0]);
-    addLocalCollider(kit.colliders, gate, px, 0, 0.68, 0.73, true, 2.87, 0);
-  }
-  box(gate, m.blue, [7.17, 0.5, 0.2], [0, 2.62, 0]);
-  addLocalCollider(kit.colliders, gate, 0, 0, 7.17, 0.35, true, 2.87, 2.37);
-  sign(gate, { title: 'SWIMMING POOL', subtitle: 'STAMFORD UNIVERSITY BANGLADESH', width: 6.97, height: 0.45,
-    position: [0, 2.62, 0.106], serif: true });
-  if (surveyed) return;
-  kit.tree(parent, 1.45, -65.2, 1.22, 'palm', 281);
-  kit.tree(parent, 18.5, -66.1, 0.92, 'palm', 386);
-  for (const [px, pz, scale, type] of [
-    [-9.1, -80.7, 1.2, 'shade'], [2, -80.9, 1.04, 'shade'], [10.1, -83.4, 1.23, 'palm'],
-    [16.8, -83.4, 1.1, 'shade'], [32, -81, 1.2, 'shade']
-  ]) kit.tree(parent, px, pz, scale, type, Math.round((px - pz) * 113));
-  for (const [px, pz] of [[3.05, -63.1], [3.0, -70.25], [3.0, -75.2], [17.82, -77.5], [16.1, -56.9],
-    [6.8, -82.3], [13.6, -82.6], [15.1, -82.7]]) {
-    kit.planter(parent, px, pz, 0.42, -pz * 43);
-  }
 }
 
 export function buildGroundPool(scene, kit) {
   const m = kit.materials;
   const zone = groupAt(scene, 'Zone D · Central Ground and Swimming Pool', [0, 0, 0]);
   buildGroundDetails(zone, kit);
-  kit.building(zone, 'academic', 'academic', academicBuildingOptions(kit));
   kit.building(zone, 'civil', 'civil', {
     title: 'CIVIL BUILDING', subtitle: 'DEPARTMENT OF CIVIL ENGINEERING',
     doors: [{ x: 2.13, title: 'Civil Engineering', width: 2.6, glass: true }],
     windows: [{ x: -4.65, width: 2.55 }, { x: 7.2, width: 2.9 }],
     details: (params) => buildCivilSeatingWall(kit, params)
   });
-  buildCanteen(zone, kit);
-  kit.direction(zone, { x: 12.85, z: -50.34, title: 'SWIMMING POOL ↑', subtitle: 'FOLLOW THE NORTH PATH', width: 2.64 });
+  kit.building(zone, 'canteen', 'cafe', canteenBuildingOptions(kit));
+  kit.building(zone, 'utilityByCanteen', 'utility');
   const pool = kit.map.pool;
-  const poolRoot = groupAt(zone, 'Swimming pool', [pool.x, 0, pool.z]);
-  kit.layout.add('pool', poolRoot, pool);
+  const poolRoot = campusGroup(zone, 'Swimming pool', pool);
   buildPoolBasin(poolRoot, kit);
   buildPoolSurroundings(zone, kit);
-  batchStaticMeshes(zone);
-
-  const updateWater = poolWater(poolRoot, pool);
-  const portal = createPortal(scene, { name: 'Doraemon Underwater Portal', position: pool.ring, tilt: -Math.PI / 2 });
-  kit.layout.add('pool-portal', portal.root, pool.portalTransform ??= {}, { elevation: true });
-  return {
-    portal, poolRoot,
-    update(time, daylight) {
-      updateWater(time, daylight);
-      portal.update(time);
-    }
-  };
+  return { poolRoot, updateWater: poolWater(poolRoot, pool) };
 }

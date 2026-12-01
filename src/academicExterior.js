@@ -233,6 +233,7 @@ function buildStackedDesks(parent, mat, position) {
   }
 }
 
+// DEMO Academic Wing veranda
 export function buildAcademicGroundExterior(kit, { root, width, depth, story, facade, recess, section, endWidth = 0 }) {
   const mat = getAcademicMaterials(kit);
   const rearZ = -depth / 2;
@@ -551,6 +552,7 @@ export function buildAcademicEndBayExterior(kit, { end, endWidth, lowerDepth, st
   }
 }
 
+// DEMO Academic Wing upper gallery
 export function buildAcademicUpperGallery(kit, { upper, upperWidth, upperDepth, rise, wall }) {
   const mat = getAcademicMaterials(kit);
   const galleryDepth = Math.min(2.35, Math.max(1.5, upperDepth * 0.16));

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addLocalCollider, standard } from './buildingFactory.js';
+import { addLocalCollider, campusGroup, standard } from './buildingFactory.js';
 import { box, canvasTexture, cylinder, groupAt, part, rod, seededRandom, unitPlane } from './sceneKit.js';
 
 let cachedAssets = null;
@@ -355,11 +355,13 @@ function addSecurityMeshCage(parent, assets, name, position) {
   return cage;
 }
 
+// DEMO Main gate
+// The driveway, pedestrian doorway and sign are built in the gate's local coordinates.
 export function buildMainGate(zone, kit) {
   const { map, colliders } = kit;
-  const { x, z, opening, pillar, height } = map.gate;
+  const { opening, pillar, height } = map.gate;
   const assets = getGateAssets();
-  const gate = groupAt(zone, 'Main Campus Entry Gate', [x, 0, z]);
+  const gate = campusGroup(zone, 'Main Campus Entry Gate', map.gate);
 
   const span = opening + pillar * 2; // 13.0 m stock
   const halfSpan = span / 2;

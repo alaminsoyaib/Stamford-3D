@@ -57,6 +57,8 @@ function steelMaterials() {
   };
 }
 
+// DEMO Academic Wing stairs
+// Each tread rises by the same amount so the final step meets the roof landing.
 export function buildAcademicStairs(kit, {
   root, width, depth, endWidth, lowerDepth, lowerRoofY, upperLandingY, roofOverhang,
   trimOverhang = Math.max(roofOverhang, 0.2), opensToUpperRoof, sideApproach

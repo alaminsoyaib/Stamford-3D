@@ -9,13 +9,13 @@ import {
   resolveOceanMove,
   stepCreatureAroundObstacles
 } from './oceanCollision.js';
-import { createRuntime, setLocation, updateCoordinates } from './sceneRuntime.js';
+import { createRuntime, setLocation } from './sceneRuntime.js';
 
 const TAU = Math.PI * 2;
 const limit = 55;
 const maxDepth = 120;
 const seafloorY = -121.55;
-export const ABYSS_JELLYFISH_COUNT = 7;
+const ABYSS_JELLYFISH_COUNT = 7;
 const orb = new THREE.SphereGeometry(1, 16, 10);
 const rock = new THREE.DodecahedronGeometry(1, 0);
 const bellGeometry = new THREE.SphereGeometry(1, 24, 13, 0, TAU, 0, Math.PI * 0.64);
@@ -121,6 +121,8 @@ function coral(parent, position, size, variant, rng, branching) {
   }
 }
 
+// DEMO Kelp motion
+// The tips sway with a sine wave. The displacement fades to zero at the roots.
 function kelpPatch(scene, position, random, updates) {
   const blades = 7;
   const rows = 17;
@@ -179,6 +181,7 @@ function kelpPatch(scene, position, random, updates) {
   });
 }
 
+// DEMO Sunlit reef
 function buildReef(scene, random, updates, colliders) {
   const reef = groupAt(scene, 'Sunlit coral shelves', [0, 0, 0]);
   const shelves = [
@@ -233,7 +236,9 @@ function fishSkin() {
 }
 const fishGeometry = fishSkin();
 
-function fishSchool(scene, center, count, radius, palette, medium, random, updates, registry) {
+// DEMO Schooling fish
+// Sine and cosine give each fish a circular path. We steer toward the path and turn the tail separately.
+function fishSchool(scene, center, count, radius, palette, medium, random, updates) {
   const school = groupAt(scene, medium ? 'Midwater school' : 'Tropical school', center);
   const [cx, cy, cz] = center;
   const materials = palette.map((color) => ({
@@ -320,7 +325,6 @@ function fishSchool(scene, center, count, radius, palette, medium, random, updat
     batch.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), schoolBounds.radius);
     school.add(batch.mesh);
   }
-  registry?.schools.push({ school, center, radius, medium, rig });
   updates.push((time, frustum) => {
     school.visible = frustum.intersectsSphere(schoolBounds);
     if (!school.visible) return;
@@ -395,7 +399,8 @@ function fishSchool(scene, center, count, radius, palette, medium, random, updat
   });
 }
 
-function turtle(scene, center, radius, phase, updates, registry) {
+// DEMO Turtles and flippers
+function turtle(scene, center, radius, phase, updates) {
   const turtle = groupAt(scene, 'Sea turtle', center);
   turtle.rotation.order = 'YXZ'; // yaw, then gentle bank into turns, then pitch
   const skin = matte('#77a899', '#2b7266', 0.23);
@@ -439,7 +444,6 @@ function turtle(scene, center, radius, phase, updates, registry) {
   };
   let obstacles = null;
   let lastTime = null;
-  registry?.turtles.push({ root: turtle, margin, marginY, center, radius });
   updates.push((time) => {
     obstacles ??= filterNearbyObstacles(rockObstacles, center, radius + 18);
     let dt = lastTime === null ? 0 : time - lastTime;
@@ -493,7 +497,8 @@ const mantaWing = (() => {
 
 // Manta ray gliding on an ellipse x = x0 + Rx cos(wt+phi), z = z0 + Rz sin(wt+phi). Like the fish it bends
 // around rocks (wide margin for the wingspan), faces its real direction of travel and banks into turns.
-function mantaRay(scene, center, rx, rz, speed, phase, updates, registry) {
+// DEMO Manta ray and fin motion
+function mantaRay(scene, center, rx, rz, speed, phase, updates) {
   const root = groupAt(scene, 'Manta ray', center);
   root.rotation.order = 'YXZ'; // yaw, then bank about the nose axis, then pitch
   root.scale.setScalar(1.7);
@@ -532,7 +537,6 @@ function mantaRay(scene, center, rx, rz, speed, phase, updates, registry) {
   };
   let obstacles = null;
   let lastTime = null;
-  registry?.mantas.push({ root, margin, marginY, center, rx, rz });
   updates.push((time) => {
     obstacles ??= filterNearbyObstacles(rockObstacles, center, Math.max(rx, rz) + 22);
     let dt = lastTime === null ? 0 : time - lastTime;
@@ -617,7 +621,8 @@ function bubbleStreams(scene, random) {
   };
 }
 
-function buildMidwater(scene, random, updates, colliders, registry) {
+// DEMO Midwater layer
+function buildMidwater(scene, random, updates, colliders) {
   const cliffs = groupAt(scene, 'Midwater basalt stacks', [0, 0, 0]);
   const stacks = [[-20, -50, -18, 8], [19, -47, -21, 7.3], [29, -62, 4, 9], [-25, -62, 7, 9.5], [-10, -67, -32, 8.1]];
   for (const [index, [x, y, z, size]] of stacks.entries()) {
@@ -625,17 +630,18 @@ function buildMidwater(scene, random, updates, colliders, registry) {
   }
   batchStaticMeshes(cliffs);
   const silvers = ['#78b7bb', '#7cc6d1', '#a0b8c3'];
-  fishSchool(scene, [1, -35, -10], 11, 7.4, silvers, true, random, updates, registry);
-  fishSchool(scene, [-7, -50, -12], 13, 8.3, silvers, true, random, updates, registry);
-  fishSchool(scene, [9, -64, -15], 10, 7.6, silvers, true, random, updates, registry);
-  turtle(scene, [-2.3, -39.2, -7.5], 6.2, 1.08, updates, registry);
-  turtle(scene, [2.4, -54.3, -11], 8.3, 2.35, updates, registry);
-  turtle(scene, [-10.4, -65.1, -13.8], 7.3, 0.58, updates, registry);
-  mantaRay(scene, [0, -31, -12], 24, 16, 0.11, 0.3, updates, registry);
-  mantaRay(scene, [2, -44, -14], 18, 22, -0.09, 2.1, updates, registry);
+  fishSchool(scene, [1, -35, -10], 11, 7.4, silvers, true, random, updates);
+  fishSchool(scene, [-7, -50, -12], 13, 8.3, silvers, true, random, updates);
+  fishSchool(scene, [9, -64, -15], 10, 7.6, silvers, true, random, updates);
+  turtle(scene, [-2.3, -39.2, -7.5], 6.2, 1.08, updates);
+  turtle(scene, [2.4, -54.3, -11], 8.3, 2.35, updates);
+  turtle(scene, [-10.4, -65.1, -13.8], 7.3, 0.58, updates);
+  mantaRay(scene, [0, -31, -12], 24, 16, 0.11, 0.3, updates);
+  mantaRay(scene, [2, -44, -14], 18, 22, -0.09, 2.1, updates);
 }
 
-function jellyfish(scene, center, scale, color, phase, hasLight, updates, registry) {
+// DEMO Jellyfish pulse
+function jellyfish(scene, center, scale, color, phase, hasLight, updates) {
   const root = groupAt(scene, 'Bioluminescent jellyfish', center, phase);
   root.scale.setScalar(scale);
   const lit = new THREE.Color(color);
@@ -672,7 +678,6 @@ function jellyfish(scene, center, scale, color, phase, hasLight, updates, regist
   const resolveOpts = { marginY, limit, maxDepth, seafloorClearance: scale * 2.8 + 1.5 };
   let obstacles = null;
   let anchored = false;
-  registry?.jellyfish.push({ root, scale, margin, marginY, anchor });
   updates.push((time, frustum) => {
     if (!anchored) {
       obstacles = filterNearbyObstacles(rockObstacles, center, scale * 4 + 16);
@@ -721,7 +726,8 @@ function jellyfish(scene, center, scale, color, phase, hasLight, updates, regist
   });
 }
 
-function anglerfish(scene, center, phase, updates, registry) {
+// DEMO Anglerfish lure
+function anglerfish(scene, center, phase, updates) {
   const body = groupAt(scene, 'Abyssal anglerfish', center);
   const skin = matte('#394661', '#242a55', 0.38);
   const fin = new THREE.MeshStandardMaterial({ color: '#564771', side: THREE.DoubleSide, emissive: '#2b1d52', emissiveIntensity: 0.32 });
@@ -769,7 +775,6 @@ function anglerfish(scene, center, phase, updates, registry) {
   };
   let obstacles = null;
   let lastTime = null;
-  registry?.anglers.push({ root: body, margin, marginY, center });
   updates.push((time) => {
     obstacles ??= filterNearbyObstacles(rockObstacles, center, 5.2 + 18);
     let dt = lastTime === null ? 0 : time - lastTime;
@@ -809,7 +814,8 @@ function anglerfish(scene, center, phase, updates, registry) {
   });
 }
 
-function buildAbyss(scene, random, updates, colliders, registry) {
+// DEMO Abyss and seafloor
+function buildAbyss(scene, random, updates, colliders) {
   const floorGeometry = new THREE.PlaneGeometry(142, 142, 36, 36);
   const vertices = floorGeometry.attributes.position;
   const sand = [];
@@ -863,13 +869,15 @@ function buildAbyss(scene, random, updates, colliders, registry) {
     const angle = index * 2.399;
     const radius = 8.0 + random() * 14.0;
     const center = [Math.cos(angle) * radius, y, -9.1 + Math.sin(angle) * radius * 0.8];
-    jellyfish(scene, center, 0.77 + random() * 0.66, glowColors[index % 4], random() * TAU, index % 3 === 0, updates, registry);
+    jellyfish(scene, center, 0.77 + random() * 0.66, glowColors[index % 4], random() * TAU, index % 3 === 0, updates);
   }
-  anglerfish(scene, [-2.2, -87.1, -10.2], 1.67, updates, registry);
-  anglerfish(scene, [5.1, -103.2, -13.3], 2.09, updates, registry);
-  anglerfish(scene, [-3.8, -114.1, -10.1], 3.7, updates, registry);
+  anglerfish(scene, [-2.2, -87.1, -10.2], 1.67, updates);
+  anglerfish(scene, [5.1, -103.2, -13.3], 2.09, updates);
+  anglerfish(scene, [-3.8, -114.1, -10.1], 3.7, updates);
 }
 
+// DEMO Underwater light rays
+// The light rays are transparent cones that fade at both ends.
 function createSurfaceLight(scene) {
   const time = { value: 0 };
   const surface = new THREE.Mesh(new THREE.PlaneGeometry(148, 148), new THREE.ShaderMaterial({
@@ -959,6 +967,8 @@ function suspendedParticles(scene, random) {
   };
 }
 
+// DEMO Ocean depth, fog and lighting
+// Interpolate between depth profiles so the water darkens gradually as the camera dives.
 function oceanAtmosphere(scene) {
   const profiles = [
     [0, '#57bcc4', 0.014, 2.12, 1.67],
@@ -989,25 +999,25 @@ function oceanAtmosphere(scene) {
   };
 }
 
-export function buildUnderwaterWorld(scene) {
+// DEMO Ocean scene setup
+function buildUnderwaterWorld(scene) {
   const random = seededRandom(72841);
   rockObstacles.length = 0;
   const animations = [];
   const oceanColliders = [];
-  const fauna = { schools: [], turtles: [], mantas: [], anglers: [], jellyfish: [] };
   const atmosphere = oceanAtmosphere(scene);
   animations.push(createSurfaceLight(scene), suspendedParticles(scene, random));
   buildReef(scene, random, animations, oceanColliders);
-  fishSchool(scene, [-2.5, -9.1, -9.5], 14, 4.7, ['#ffc56f', '#f49b53', '#f9d586'], false, random, animations, fauna);
-  fishSchool(scene, [6.7, -16.2, -13.3], 13, 5.8, ['#8de3e6', '#6faadb', '#f9977c'], false, random, animations, fauna);
-  fishSchool(scene, [-11.4, -23, -19.6], 14, 6.7, ['#f2b768', '#9c9de0', '#f88a7d'], false, random, animations, fauna);
-  buildMidwater(scene, random, animations, oceanColliders, fauna);
-  buildAbyss(scene, random, animations, oceanColliders, fauna);
+  fishSchool(scene, [-2.5, -9.1, -9.5], 14, 4.7, ['#ffc56f', '#f49b53', '#f9d586'], false, random, animations);
+  fishSchool(scene, [6.7, -16.2, -13.3], 13, 5.8, ['#8de3e6', '#6faadb', '#f9977c'], false, random, animations);
+  fishSchool(scene, [-11.4, -23, -19.6], 14, 6.7, ['#f2b768', '#9c9de0', '#f88a7d'], false, random, animations);
+  buildMidwater(scene, random, animations, oceanColliders);
+  buildAbyss(scene, random, animations, oceanColliders);
   animations.push(bubbleStreams(scene, random));
   const portal = createPortal(scene, { name: 'Return Portal Ring', position: [8, -2, -3.3] });
   // Keep marine fauna clear of the solid return portal housing without blocking the player drone.
   addOceanObstacle(rockObstacles, [8, -2, -3.3], [2.05, 2.05, 0.85], 0);
-  return { animations, oceanColliders, rockObstacles, atmosphere, portal, fauna, diver };
+  return { animations, oceanColliders, atmosphere, portal };
 }
 
 export function startUnderwater() {
@@ -1049,6 +1059,8 @@ export function startUnderwater() {
     if (!droneAudio.muted) droneAudio.start();
   });
 
+  // DEMO Deep sea return portal
+  // A pool arrival loads the campus directly at checkpoint 4.
   function returnToPool() {
     const roaming = runtime.active || document.body.dataset.briefing === 'compact';
     runtime.travel(() => {
@@ -1058,15 +1070,6 @@ export function startUnderwater() {
   addEventListener('pageshow', (event) => {
     if (event.persisted && camera.position.distanceTo(portal.position) <= 2.2) placeAtReef();
   });
-  const campusLink = document.getElementById('campus-link');
-  if (campusLink) {
-    campusLink.addEventListener('click', (event) => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      returnToPool();
-    });
-  }
-
   function exitOcean() {
     placeAtReef();
     runtime.exitToStart(() => {
@@ -1082,6 +1085,7 @@ export function startUnderwater() {
     KeyX: exitOcean,
     Escape: exitOcean
   });
+  // DEMO Underwater drone controls
   runtime.loop((dt, time) => {
     const roaming = runtime.active && !runtime.leaving;
     if (roaming) {
@@ -1116,7 +1120,6 @@ export function startUnderwater() {
     for (const animate of animations) animate(time, frustum);
     portal.update(time);
     if (time >= nextHud) {
-      updateCoordinates(camera.position);
       depthValue.value = depth.toFixed(1);
       meter.setAttribute('aria-valuenow', depth.toFixed(1));
       marker.style.setProperty('--depth', `${depth / maxDepth * 100}%`);

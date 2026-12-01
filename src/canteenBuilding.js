@@ -151,40 +151,6 @@ function createWastebasketMaterial() {
   return standard('#ffffff', { map, roughness: 0.52 });
 }
 
-function createAirtelParasolMaterial() {
-  if (typeof document === 'undefined') {
-    return standard('#b62c2b', { roughness: 0.76, side: THREE.DoubleSide });
-  }
-  const map = canvasTexture(512, 256, (ctx, w, h) => {
-    // Weathered crimson-red campus patio umbrella (photo 50 & 52)
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#c63b38');
-    grad.addColorStop(0.7, '#ae2d2c');
-    grad.addColorStop(1, '#8c2222');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-    // Subtle dark panel seams
-    ctx.strokeStyle = 'rgba(40, 12, 12, 0.35)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 8; i++) {
-      const x = (i / 8) * w;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-    // Crisp white lowercase brand mark on alternate panels (matching photo 50 & 52)
-    ctx.fillStyle = 'rgba(248, 242, 240, 0.88)';
-    ctx.font = 'bold 28px Arial';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (const i of [1, 3, 5, 7]) {
-      ctx.fillText('airtel', ((i + 0.5) / 8) * w, h * 0.62);
-    }
-  });
-  return standard('#ffffff', { map, roughness: 0.78, side: THREE.DoubleSide });
-}
-
 function getAssets() {
   if (cachedAssets) return cachedAssets;
   cachedAssets = {
@@ -216,20 +182,14 @@ function getAssets() {
     wastebasket: createWastebasketMaterial(),
     trashLiner: standard('#d4cfc4', { roughness: 0.92 }),
     roofDeck: standard('#847e72', { roughness: 0.95 }),
-    ventDark: standard('#1d1716', { roughness: 0.95 }),
-    airtelParasol: createAirtelParasolMaterial(),
-    umbrellaPole: standard('#a82d2b', { metalness: 0.35, roughness: 0.52 })
+    ventDark: standard('#1d1716', { roughness: 0.95 })
   };
   return cachedAssets;
 }
 
-export function getCanteenPatioMaterials() {
-  const assets = getAssets();
-  return { canopy: assets.airtelParasol, pole: assets.umbrellaPole };
-}
-
+// DEMO Canteen awning
+// The curved profile is swept across the width. UVs wrap the sign image around it.
 function makeCurvedAwningGeometry(width, height, projection, segments = 10) {
-  // Convex bullnose quarter-arch profile + crisp bottom valance lip with clean 0..1 UVs
   const valance = Math.min(0.12, height * 0.22);
   const curveDrop = height - valance;
   const profile = [];
@@ -417,13 +377,13 @@ function buildWastebasketAndBroom(parent, assets, x, z) {
   return props;
 }
 
+// DEMO Stamford Canteen
 export function canteenBuildingOptions(kit) {
   const assets = getAssets();
   const colliders = kit.colliders;
 
   return {
     story: canteenStoryHeight,
-    minWidth: 7.2,
     facadePad: 0.06,
     roofTop: ({ height }) => height + 0.22,
     groundExterior({ root, width, depth, story, facade }) {
