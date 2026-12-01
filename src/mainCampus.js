@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createCampusKit, floor, standard } from './buildingFactory.js';
 import { createDroneAudio } from './campusDroneAudio.js';
-import { PLAYER_RADIUS, blockedAt, poolMinAltitude, resolveHorizontalMove, resolveVerticalMove } from './campusCollision.js';
+import { PLAYER_RADIUS, blockedAt, outerWorldBounds, poolMinAltitude, resolveHorizontalMove, resolveVerticalMove } from './campusCollision.js';
 import { landExtent } from './campusBoundary.js';
 import { batchStaticMeshes, box, createPortal, groupAt } from './sceneKit.js';
 import { createRuntime, makeMinimap, setLocation } from './sceneRuntime.js';
@@ -154,11 +154,12 @@ export async function startCampus() {
 
   function walkableNear(x, z, y = eyeHeight) {
     const bounds = map.boundary;
-    const span = landExtent(bounds);
-    x = THREE.MathUtils.clamp(x, span.minX + PLAYER_RADIUS, span.maxX - PLAYER_RADIUS);
-    z = THREE.MathUtils.clamp(z, span.minZ + PLAYER_RADIUS, span.streetZ - PLAYER_RADIUS);
+    // The starting point is on the paved approach outside the campus wall.
+    const { minX, maxX, minZ, maxZ } = outerWorldBounds(bounds);
+    x = THREE.MathUtils.clamp(x, minX, maxX);
+    z = THREE.MathUtils.clamp(z, minZ, maxZ);
     if (!blockedAt(x, z, y, colliders, bounds, obstacleRawTop)) return [x, z];
-    const maxRadius = Math.max(12, Math.hypot(span.maxX - span.minX, span.streetZ - span.minZ));
+    const maxRadius = Math.max(12, Math.hypot(maxX - minX, maxZ - minZ));
     for (let radius = 0.4; radius < maxRadius; radius += radius < 4 ? 0.4 : 1) {
       for (let index = 0; index < 24; index++) {
         const angle = index * Math.PI / 12;
@@ -295,7 +296,7 @@ export async function startCampus() {
 
   const stopActions = Object.fromEntries(map.stops.map((stop) => [`Digit${stop.key}`, () => {
     document.body.dataset.briefing = 'compact';
-    teleport(stop);
+    teleport(stop, { resetAltitude: stop.key === '1' });
   }]));
 
   function exitCampus() {
