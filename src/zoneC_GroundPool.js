@@ -3,6 +3,7 @@ import { addLocalCollider, floor, sign, standard } from './buildingFactory.js';
 import { academicBuildingOptions } from './academicBuilding.js';
 import { worldOutline } from './campusFootprints.js';
 import { rounded } from './campusLayout.js';
+import { canteenBuildingOptions, getCanteenPatioMaterials } from './canteenBuilding.js';
 import { buildFieldShelter } from './fieldShelter.js';
 import { buildGroundEnclosure } from './groundEnclosure.js';
 import { batchStaticMeshes, box, createPortal, cylinder, groupAt, part, rod } from './sceneKit.js';
@@ -78,28 +79,14 @@ function buildGroundDetails(parent, kit) {
 
 function buildCanteen(parent, kit) {
   const m = kit.materials;
-  kit.building(parent, 'canteen', 'cafe', {
-    title: 'THE STAMFORD CAFÉ', subtitle: 'CAMPUS CANTEEN', signWidth: 8.3,
-    doors: [{ x: -0.83, title: 'Canteen Entrance', width: 2.02, signWidth: 2.49, glass: true }],
-    windows: [{ x: -4.64, width: 2.51, height: 1.31, counter: true }, { x: 3.93, width: 3.05, height: 1.28, counter: true }],
-    details({ root, width, facade }) {
-      const stripes = Math.floor((width - 1.6) / 0.445);
-      for (let stripe = 0; stripe < stripes; stripe++) {
-        const cloth = box(root, stripe % 3 ? m.cafe : m.white, [0.452, 0.08, 1.48],
-          [(stripe - (stripes - 1) / 2) * 0.445, 2.8, facade + 0.62]);
-        cloth.rotation.x = 0.19;
-      }
-      if (stripes > 0) {
-        addLocalCollider(kit.colliders, root, 0, facade + 0.62, stripes * 0.445, 1.48, true, 2.98, 2.62);
-      }
-    }
-  });
+  kit.building(parent, 'canteen', 'cafe', canteenBuildingOptions(kit));
+  const patioMats = getCanteenPatioMaterials();
   const tables = kit.map.surveyTrees ? worldOutline([[-2.4, 4.2], [2.3, 4.2]], kit.map.buildings.canteen)
     : [[-12.7, -50.25], [-8.45, -50.6]];
   for (const [x, z] of tables) {
     const patio = kit.prop(parent, 'umbrella', 'Café umbrella and table', x, z);
-    cylinder(patio, m.steel, 0.044, 2.4, [0, 1.2, 0]);
-    part(patio, parasolGeometry, m.cafe, [0, 2.44, 0], [1.42, 1, 1.42]);
+    cylinder(patio, patioMats.pole, 0.044, 2.4, [0, 1.2, 0]);
+    part(patio, parasolGeometry, patioMats.canopy, [0, 2.44, 0], [1.42, 1, 1.42]);
     cylinder(patio, m.wood, 0.67, 0.086, [0, 0.76, 0]);
     for (const dx of [-0.81, 0.81]) cylinder(patio, m.concrete, 0.22, 0.42, [dx, 0.21, 0]);
     addLocalCollider(kit.colliders, patio, 0, 0, 1.92, 1.34, true, 2.20, 0);
